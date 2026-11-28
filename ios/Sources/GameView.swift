@@ -50,6 +50,16 @@ struct GameView: View {
                 if !showingMenu {
                     VStack(spacing: 0) {
                         hud
+                        if engine.mode == .flight && !engine.damageText.isEmpty {
+                            Text(engine.damageText)
+                                .font(.system(size: 12, weight: .black, design: .rounded))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 15)
+                                .padding(.vertical, 7)
+                                .background(.orange.opacity(0.83),
+                                            in: RoundedRectangle(cornerRadius: 9))
+                                .padding(.top, 8)
+                        }
                         Spacer(minLength: 10)
                         controls
                     }
@@ -95,6 +105,9 @@ struct GameView: View {
                 if engine.mode == .flight {
                     Text(engine.altitudeText)
                         .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    Text(engine.flightSystemsText)
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundColor(.mint)
                 }
             }
             .padding(10)
@@ -134,6 +147,27 @@ struct GameView: View {
             Spacer()
 
             if engine.mode == .flight {
+                VStack(alignment: .center, spacing: 8) {
+                    HStack(spacing: 7) {
+                        Button("FLAPS") { engine.cycleFlaps() }
+                        Button("GEAR") { engine.toggleGear() }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .tint(.cyan)
+                    HStack(spacing: 7) {
+                        HoldButton(symbol: "arrow.uturn.left", title: "RUDDER L", compact: true) { down in
+                            engine.setButton(.rudderLeft, pressed: down)
+                        }
+                        HoldButton(symbol: "arrow.uturn.right", title: "RUDDER R", compact: true) { down in
+                            engine.setButton(.rudderRight, pressed: down)
+                        }
+                        HoldButton(symbol: "pause.circle.fill", title: "BRAKES", tint: .orange,
+                                   compact: true) { down in
+                            engine.setButton(.wheelBrake, pressed: down)
+                        }
+                    }
+                }
                 VStack(spacing: 9) {
                     HoldButton(symbol: "plus", title: "THROTTLE") { down in
                         engine.setButton(.throttleUp, pressed: down)
@@ -325,16 +359,17 @@ struct HoldButton: View {
     let symbol: String
     let title: String
     var tint: Color = .cyan
+    var compact = false
     let onHold: (Bool) -> Void
     @State private var isDown = false
 
     var body: some View {
         VStack(spacing: 4) {
-            Image(systemName: symbol).font(.system(size: 23, weight: .black))
-            Text(title).font(.system(size: 9, weight: .black, design: .rounded))
+            Image(systemName: symbol).font(.system(size: compact ? 17 : 23, weight: .black))
+            Text(title).font(.system(size: compact ? 8 : 9, weight: .black, design: .rounded))
         }
         .foregroundStyle(isDown ? .black : .white)
-        .frame(width: 103, height: 76)
+        .frame(width: compact ? 75 : 103, height: compact ? 63 : 76)
         .background(isDown ? tint : .black.opacity(0.63),
                     in: RoundedRectangle(cornerRadius: 15))
         .overlay(RoundedRectangle(cornerRadius: 15).stroke(tint.opacity(0.8), lineWidth: 2))

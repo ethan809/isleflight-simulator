@@ -12,21 +12,45 @@ enum GameButton {
     case brake
     case throttleUp
     case throttleDown
+    case rudderLeft
+    case rudderRight
+    case wheelBrake
 }
 
 enum AircraftChoice: String, CaseIterable, Identifiable {
-    case boeing737 = "Boeing 737-800"
-    case airbusA320 = "Airbus A320"
+    // Keep the complete aircraft selector and names in browser source order.
+    case boeing737 = "Boeing 737"
+    case airbusA320 = "Airbus A320neo"
+    case airbusA321 = "Airbus A321neo"
+    case boeing747 = "Boeing 747-400"
+    case atr72 = "ATR 72-600"
     case concorde = "Concorde"
     case f16 = "F-16 Fighting Falcon"
+    case f18 = "F/A-18 Hornet"
+    case boeing787 = "Boeing 787-9"
+    case airbusA350 = "Airbus A350-900"
+    case airbusA380 = "Airbus A380-800"
+    case embraerE190 = "Embraer E190"
+    case airbusA220 = "Airbus A220-300"
+    case dash8 = "Dash 8 Q400"
 
     var id: String { rawValue }
     var asset: String {
         switch self {
         case .boeing737: return "plane"
         case .airbusA320: return "a320"
+        case .airbusA321: return "a321"
+        case .boeing747: return "b744"
+        case .atr72: return "atr72"
         case .concorde: return "concorde"
         case .f16: return "f16"
+        case .f18: return "f18"
+        case .boeing787: return "b787"
+        case .airbusA350: return "a350"
+        case .airbusA380: return "a380"
+        case .embraerE190: return "e190"
+        case .airbusA220: return "a220"
+        case .dash8: return "dash8"
         }
     }
     var modelYaw: Float {
@@ -35,24 +59,40 @@ enum AircraftChoice: String, CaseIterable, Identifiable {
         // along the physics direction (-Z) so the chase view sees the tail.
         case .boeing737: return -.pi / 2
         case .airbusA320: return .pi / 2
+        case .airbusA321: return 0
+        case .boeing747: return .pi
+        case .atr72: return -.pi / 2
         case .concorde: return -.pi / 2
         case .f16: return .pi
+        case .f18: return .pi
+        case .boeing787, .airbusA350, .airbusA380, .embraerE190: return .pi / 2
+        case .airbusA220, .dash8: return .pi
         }
     }
-    var startSpeed: Float {
+    private var meshDimensions: (span: Float, length: Float) {
         switch self {
-        case .boeing737, .airbusA320: return 67
-        case .concorde: return 120
-        case .f16: return 105
+        case .boeing737: return (35.7, 39.4)
+        case .airbusA320: return (35.5, 37.7)
+        case .airbusA321: return (33.9, 44.5)
+        case .boeing747: return (64.9, 70.2)
+        case .atr72: return (27.2, 26.9)
+        case .concorde: return (24.6, 58.3)
+        case .f16: return (15.2, 23.9)
+        case .f18: return (18.7, 24.2)
+        case .boeing787: return (56.6, 58)
+        case .airbusA350: return (67.4, 67.5)
+        case .airbusA380: return (176, 191.5)
+        case .embraerE190: return (28.7, 36.2)
+        case .airbusA220: return (35.1, 38.7)
+        case .dash8: return (28.4, 33)
         }
     }
-    var chaseDistance: Float {
-        switch self {
-        case .boeing737, .airbusA320: return 59
-        case .concorde: return 95
-        case .f16: return 37
-        }
+    var modelScale: Float {
+        let profile = BrowserFlightProfiles.profile(for: self)
+        return min(profile.span / meshDimensions.span, profile.length / meshDimensions.length)
     }
+    var startSpeed: Float { BrowserFlightProfiles.profile(for: self).stall * 1.14 }
+    var chaseDistance: Float { BrowserFlightProfiles.profile(for: self).camera * 1.14 }
 }
 
 enum CarChoice: String, CaseIterable, Identifiable {
@@ -87,6 +127,9 @@ private struct PlayerInput {
     var brake = false
     var throttleUp = false
     var throttleDown = false
+    var rudderLeft = false
+    var rudderRight = false
+    var wheelBrake = false
 }
 
 /// SceneKit renders with Apple's native 3D engine. There is no WebKit component.
@@ -96,6 +139,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     @Published private(set) var altitudeText = "ALT 120 M"
     @Published private(set) var throttleText = "THR 62%"
     @Published private(set) var surfaceText = "ON ROAD"
+    @Published private(set) var flightSystemsText = "GEAR DOWN · FLAPS 1"
+    @Published private(set) var damageText = ""
 
     let scene: SCNScene
     let camera = SCNNode()
@@ -124,6 +169,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private var lastHUDTime: TimeInterval = 0
     private var cameraStyle = 0
     private var requestedCameraChange = false
+    private var requestedFlapChange = false
+    private var requestedGearChange = false
     private var heading: Float = 0
     private var flightPitch: Float = 0
     private var flightBank: Float = 0
@@ -137,6 +184,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private var carLateralSlip: Float = 0
     private var carPosition = SCNVector3Zero
     private var planePosition = SCNVector3(0, 163, 0)
+    private var browserFlight = BrowserFlightPhysics()
     private var roadCheckTime: Float = 0
     private var onRoad = true
 
@@ -144,7 +192,9 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let built = WorldBuilder.make()
         world = built
         scene = built.scene
-        aircraft = Self.loadVehicle("plane", fallback: Self.fallbackPlane(), modelYaw: -.pi / 2)
+        aircraft = Self.loadVehicle("plane", fallback: Self.fallbackPlane(),
+                                    modelYaw: AircraftChoice.boeing737.modelYaw,
+                                    modelScale: AircraftChoice.boeing737.modelScale)
         car = Self.loadVehicle("car", fallback: Self.fallbackCar(), modelYaw: .pi)
         super.init()
 
@@ -211,6 +261,9 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         case .brake: input.brake = pressed
         case .throttleUp: input.throttleUp = pressed
         case .throttleDown: input.throttleDown = pressed
+        case .rudderLeft: input.rudderLeft = pressed
+        case .rudderRight: input.rudderRight = pressed
+        case .wheelBrake: input.wheelBrake = pressed
         }
         inputLock.unlock()
     }
@@ -218,6 +271,18 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     func cycleCamera() {
         inputLock.lock()
         requestedCameraChange = true
+        inputLock.unlock()
+    }
+
+    func cycleFlaps() {
+        inputLock.lock()
+        requestedFlapChange = true
+        inputLock.unlock()
+    }
+
+    func toggleGear() {
+        inputLock.lock()
+        requestedGearChange = true
         inputLock.unlock()
     }
 
@@ -242,6 +307,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let carChange = requestedCar
         let qualityChange = requestedQuality
         let changeCamera = requestedCameraChange
+        let changeFlaps = requestedFlapChange
+        let changeGear = requestedGearChange
         let isPaused = paused
         let peerUpdates = latestPeers
         let lostPeers = disconnectedPeerNames
@@ -250,6 +317,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         requestedCar = nil
         requestedQuality = nil
         requestedCameraChange = false
+        requestedFlapChange = false
+        requestedGearChange = false
         disconnectedPeerNames.removeAll()
         inputLock.unlock()
 
@@ -257,7 +326,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
             activeAircraft = aircraftChange
             aircraft.removeFromParentNode()
             aircraft = Self.loadVehicle(aircraftChange.asset, fallback: Self.fallbackPlane(),
-                                        modelYaw: aircraftChange.modelYaw)
+                                        modelYaw: aircraftChange.modelYaw,
+                                        modelScale: aircraftChange.modelScale)
             scene.rootNode.addChildNode(aircraft)
         }
         if let carChange, carChange != activeCar {
@@ -269,6 +339,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         if let modeChange { reset(to: modeChange) }
         if let qualityChange { world.details.isHidden = qualityChange == .low }
         if changeCamera { cameraStyle = (cameraStyle + 1) % 3 }
+        if changeFlaps { browserFlight.changeFlaps() }
+        if changeGear { browserFlight.toggleGear() }
         for peer in lostPeers {
             peerNodes[peer]?.plane.removeFromParentNode()
             peerNodes[peer]?.car.removeFromParentNode()
@@ -300,11 +372,20 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
             let altLabel = "ALT \(Int(max(0, planePosition.y))) M"
             let powerLabel = "THR \(Int(throttle * 100))%"
             let roadLabel = onRoad ? "ON ROAD" : "OFF ROAD"
+            let flight = browserFlight.plane
+            let systemsLabel = "GEAR \(flight.gear > 0.5 ? "DOWN" : "UP") · FLAPS \(Int(flight.flapTarget))"
+            let damageLabel = flight.ditching ? flight.damageNote :
+                              flight.crashed ? flight.damageNote :
+                              flight.stalled ? "STALL · PUSH THE NOSE DOWN" :
+                              flight.health < 95 ? "AIRFRAME \(Int(flight.health))% · \(flight.damageNote)" :
+                              flight.landing
             DispatchQueue.main.async { [weak self] in
                 self?.speedText = speedLabel
                 self?.altitudeText = altLabel
                 self?.throttleText = powerLabel
                 self?.surfaceText = roadLabel
+                self?.flightSystemsText = systemsLabel
+                self?.damageText = damageLabel
             }
         }
     }
@@ -343,13 +424,16 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         activeMode = newMode
         cameraStyle = 0
         if newMode == .flight {
-            heading = 0
-            flightPitch = 0
-            flightBank = 0
-            throttle = 0.62
-            airspeed = activeAircraft.startSpeed
-            verticalSpeed = 0
-            planePosition = SCNVector3(0, HighlandTerrain.shared.height(x: 0, z: 0) + 125, 0)
+            browserFlight.reset(aircraft: activeAircraft,
+                                altitude: HighlandTerrain.shared.height(x: 0, z: 0) + 125)
+            heading = -browserFlight.plane.heading
+            flightPitch = browserFlight.plane.pitch
+            flightBank = browserFlight.plane.bank
+            throttle = browserFlight.plane.throttle
+            airspeed = browserFlight.plane.speed
+            verticalSpeed = browserFlight.plane.vs
+            planePosition = SCNVector3(browserFlight.plane.x, browserFlight.plane.y,
+                                        -browserFlight.plane.z)
             aircraft.position = planePosition
             aircraft.eulerAngles = SCNVector3(0, heading, 0)
             aircraft.isHidden = false
@@ -382,44 +466,34 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     }
 
     private func updateFlight(_ state: PlayerInput, dt: Float) {
-        if state.throttleUp { throttle = min(1, throttle + dt * 0.40) }
-        if state.throttleDown { throttle = max(0, throttle - dt * 0.40) }
-
-        // Smoothed flight controls give a sense of mass. Pulling down on the
-        // visual joystick increases pitch; moving right rolls right.
-        let targetPitch = -state.y * 0.33
-        let targetBank = -state.x * 0.80
-        let smoothing = min(1, dt * 1.65)
-        flightPitch += (targetPitch - flightPitch) * smoothing
-        flightBank += (targetBank - flightBank) * smoothing
-
-        // A compact lift/drag model with stall onset, bank-induced turns,
-        // gravity and climb drag. It is separate from the webpage physics.
-        let angleOfAttack = flightPitch - atan2(verticalSpeed, max(airspeed, 1))
-        let liftCoefficient = max(0.12, min(1.65, 0.93 + angleOfAttack * 2.8))
-        let relativeSpeed = airspeed / activeAircraft.startSpeed
-        let lift = 9.81 * liftCoefficient * relativeSpeed * relativeSpeed * cos(flightBank)
-        let dragRatio = airspeed / activeAircraft.startSpeed
-        let drag = 4.25 * dragRatio * dragRatio + 0.95
-        let thrust = throttle * 12.0
-        airspeed = max(14, min(190, airspeed + (thrust - drag - 9.81 * sin(flightPitch)) * dt))
-        verticalSpeed += (lift - 9.81 - verticalSpeed * 1.8) * dt
-        verticalSpeed = max(-55, min(55, verticalSpeed))
-        heading += (-sin(flightBank)) * (9.81 / max(airspeed, 25)) * dt
-
-        let horizontal = airspeed * cos(flightPitch)
-        planePosition.x -= sin(heading) * horizontal * dt
-        planePosition.z -= cos(heading) * horizontal * dt
-        planePosition.y += verticalSpeed * dt
-
-        // Landing and low-speed ground movement without tunnelling below land.
-        let ground = HighlandTerrain.shared.height(x: planePosition.x, z: planePosition.z)
-        if planePosition.y < ground + 3.5 {
-            planePosition.y = ground + 3.5
-            verticalSpeed = max(0, verticalSpeed) * 0.20
-            airspeed *= max(0.4, 1 - dt * 0.11)
+        let controls = BrowserFlightInput(roll: state.x, pitch: state.y,
+            rudder: Float((state.rudderRight ? 1 : 0) - (state.rudderLeft ? 1 : 0)),
+            throttle: Float((state.throttleUp ? 1 : 0) - (state.throttleDown ? 1 : 0)),
+            wheelBrake: state.wheelBrake)
+        browserFlight.step(dt, profile: BrowserFlightProfiles.profile(for: activeAircraft),
+            controls: controls,
+            ground: { x, z in HighlandTerrain.shared.height(x: x, z: z) },
+            onRunway: { x, z in
+                (abs(x) < 35 && z >= -1000 && z <= 1400) ||
+                (x > 78 && x < 110 && z >= -1030 && z <= 1430) ||
+                (x > 65 && x < 295 && z > -405 && z < 405)
+            })
+        var flight = browserFlight.plane
+        // Collision checks are independent of renderer frame rate.
+        let nativeZ = -flight.z
+        let groundY = HighlandTerrain.shared.height(x: flight.x, z: nativeZ)
+        if flight.air && flight.y < groundY + 18 &&
+           world.buildings.blocksCar(x: flight.x, z: nativeZ, yaw: -flight.heading) {
+            browserFlight.crash("Building collision · fuselage crushed", kind: "building", ground: groundY)
+            flight = browserFlight.plane
         }
-
+        heading = -flight.heading
+        flightPitch = flight.pitch
+        flightBank = flight.bank
+        throttle = flight.throttle
+        airspeed = flight.speed
+        verticalSpeed = flight.vs
+        planePosition = SCNVector3(flight.x, flight.y, -flight.z)
         aircraft.position = planePosition
         aircraft.eulerAngles = SCNVector3(flightPitch, heading, flightBank)
     }
@@ -537,7 +611,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     }
 
     private static func loadVehicle(_ name: String, fallback: SCNNode,
-                                    modelYaw: Float = 0) -> SCNNode {
+                                    modelYaw: Float = 0, modelScale: Float = 1) -> SCNNode {
         let paths = ["Models/\(name).obj", "\(name).obj"]
         for path in paths {
             guard let scene = SCNScene(named: path) else { continue }
@@ -549,6 +623,12 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
                 model.addChildNode(child)
             }
             if !model.childNodes.isEmpty {
+                // The source browser fits each licensed 3D model to the
+                // aircraft profile's wingspan and length. Use those same
+                // measurements here: notably the A380 asset is ~2.4x scale.
+                let bottom = model.boundingBox.min.y
+                model.scale = SCNVector3(modelScale, modelScale, modelScale)
+                model.position.y = -bottom * modelScale
                 root.addChildNode(model)
                 return root
             }

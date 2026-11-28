@@ -340,11 +340,15 @@ enum WorldBuilder {
         var best: Float = .greatestFiniteMagnitude
         for road in roads {
             let roughMargin: Float = 80
-            // Most segments are short; skip roads with no reasonably close points.
-            if !road.points.contains(where: { abs($0[0] - x) < roughMargin && abs($0[1] - z) < roughMargin }) {
-                continue
-            }
             for (a, b) in zip(road.points, road.points.dropFirst()) {
+                // A long road segment can pass directly under the car while
+                // both endpoints are more than 80 m away. Test the segment's
+                // bounds, not just its endpoints, or it reads OFF ROAD while
+                // the car is visibly on the centreline.
+                if x < min(a[0], b[0]) - roughMargin ||
+                   x > max(a[0], b[0]) + roughMargin ||
+                   z < min(a[1], b[1]) - roughMargin ||
+                   z > max(a[1], b[1]) + roughMargin { continue }
                 let dx = b[0] - a[0]
                 let dz = b[1] - a[1]
                 let length2 = dx * dx + dz * dz
