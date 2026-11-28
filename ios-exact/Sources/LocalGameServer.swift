@@ -115,16 +115,27 @@ final class LocalGameServer: ObservableObject {
         // Stream bounded chunks, then gracefully finish the TCP write side.
         func sendChunk(from offset: Int) {
             guard offset < message.count else {
-                connection.send(content: nil, contentContext: .defaultMessage,
+                // defaultMessage only ends a logical message. WebKit requires
+                // the HTTP/1.1 Connection: close response to end with a real
+                // TCP FIN; cancelling here can reset a still-in-flight page
+                // and surface as NSURLErrorNetworkConnectionLost (-1005).
+                connection.send(content: nil, contentContext: .finalMessage,
                                 isComplete: true, completion: .contentProcessed { _ in
-                    connection.cancel()
+                    self.queue.asyncAfter(deadline: .now() + 2) {
+                        connection.cancel()
+                    }
                 })
                 return
             }
             let end = min(offset + 64 * 1024, message.count)
             connection.send(content: message.subdata(in: offset..<end),
                             completion: .contentProcessed { error in
-                guard error == nil else { connection.cancel(); return }
+                guard error == nil else {
+                    NSLog("ISLEFLIGHT local HTTP send failed at byte %d: %@",
+                          offset, String(describing: error))
+                    connection.cancel()
+                    return
+                }
                 sendChunk(from: end)
             })
         }
