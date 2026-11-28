@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import SceneKit
+import simd
 
 enum GameMode: Equatable {
     case flight
@@ -149,6 +150,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private let world: NativeWorld
     private var aircraft: SCNNode
     private var car: SCNNode
+    private var cockpit: NativeCockpit?
     private let inputLock = NSLock()
     private var input = PlayerInput()
     private var requestedMode: GameMode?
@@ -168,9 +170,15 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private var lastFrameTime: TimeInterval = 0
     private var lastHUDTime: TimeInterval = 0
     private var cameraStyle = 0
+    private var cameraLookYaw: Float = 0
+    private var cameraLookPitch: Float = 0
+    private var cameraOrbitYaw: Float = 0
+    private var cameraOrbitElevation: Float = 0.36
     private var requestedCameraChange = false
     private var requestedFlapChange = false
     private var requestedGearChange = false
+    private var requestedLookX: Float = 0
+    private var requestedLookY: Float = 0
     private var heading: Float = 0
     private var flightPitch: Float = 0
     private var flightBank: Float = 0
@@ -200,6 +208,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
 
         scene.rootNode.addChildNode(aircraft)
         scene.rootNode.addChildNode(car)
+        configureCockpit()
         aircraft.castsShadow = true
         car.castsShadow = true
         car.isHidden = true
@@ -274,6 +283,15 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         inputLock.unlock()
     }
 
+    /// Camera touch gestures arrive on the main thread. The renderer consumes
+    /// them from its own update loop to keep the scene state thread-safe.
+    func dragCamera(dx: CGFloat, dy: CGFloat) {
+        inputLock.lock()
+        requestedLookX += Float(dx)
+        requestedLookY += Float(dy)
+        inputLock.unlock()
+    }
+
     func cycleFlaps() {
         inputLock.lock()
         requestedFlapChange = true
@@ -309,6 +327,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let changeCamera = requestedCameraChange
         let changeFlaps = requestedFlapChange
         let changeGear = requestedGearChange
+        let lookX = requestedLookX
+        let lookY = requestedLookY
         let isPaused = paused
         let peerUpdates = latestPeers
         let lostPeers = disconnectedPeerNames
@@ -319,6 +339,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         requestedCameraChange = false
         requestedFlapChange = false
         requestedGearChange = false
+        requestedLookX = 0
+        requestedLookY = 0
         disconnectedPeerNames.removeAll()
         inputLock.unlock()
 
@@ -329,6 +351,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
                                         modelYaw: aircraftChange.modelYaw,
                                         modelScale: aircraftChange.modelScale)
             scene.rootNode.addChildNode(aircraft)
+            configureCockpit()
         }
         if let carChange, carChange != activeCar {
             activeCar = carChange
@@ -338,7 +361,21 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         }
         if let modeChange { reset(to: modeChange) }
         if let qualityChange { world.details.isHidden = qualityChange == .low }
-        if changeCamera { cameraStyle = (cameraStyle + 1) % 3 }
+        if changeCamera {
+            cameraStyle = (cameraStyle + 1) % 3
+            cameraLookYaw = 0
+            cameraLookPitch = 0
+            cameraOrbitYaw = 0
+            cameraOrbitElevation = 0.36
+        }
+        if cameraStyle == 1 {
+            cameraLookYaw = max(-1.7, min(1.7, cameraLookYaw + lookX * 0.0036))
+            cameraLookPitch = max(-1.18, min(1.18, cameraLookPitch - lookY * 0.0036))
+        } else {
+            cameraOrbitYaw += lookX * 0.006
+            cameraOrbitElevation = max(0.045, min(1.30,
+                cameraOrbitElevation + lookY * 0.0045))
+        }
         if changeFlaps { browserFlight.changeFlaps() }
         if changeGear { browserFlight.toggleGear() }
         for peer in lostPeers {
@@ -373,6 +410,13 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
             let powerLabel = "THR \(Int(throttle * 100))%"
             let roadLabel = onRoad ? "ON ROAD" : "OFF ROAD"
             let flight = browserFlight.plane
+            if activeMode == .flight && cameraStyle == 1 {
+                cockpit?.update(yokeX: state.x, yokeY: state.y,
+                    speed: flight.speed, altitude: flight.y,
+                    heading: flight.heading, pitch: flight.pitch, bank: flight.bank,
+                    verticalSpeed: flight.vs, throttle: flight.throttle,
+                    gear: flight.gear, flaps: flight.flapTarget, health: flight.health)
+            }
             let systemsLabel = "GEAR \(flight.gear > 0.5 ? "DOWN" : "UP") · FLAPS \(Int(flight.flapTarget))"
             let damageLabel = flight.ditching ? flight.damageNote :
                               flight.crashed ? flight.damageNote :
@@ -423,6 +467,10 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private func reset(to newMode: GameMode) {
         activeMode = newMode
         cameraStyle = 0
+        cameraLookYaw = 0
+        cameraLookPitch = 0
+        cameraOrbitYaw = 0
+        cameraOrbitElevation = 0.36
         if newMode == .flight {
             browserFlight.reset(aircraft: activeAircraft,
                                 altitude: HighlandTerrain.shared.height(x: 0, z: 0) + 125)
@@ -587,19 +635,33 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private func updateCamera(dt: Float) {
         let flight = activeMode == .flight
         let position = flight ? planePosition : carPosition
+        let cockpitVisible = flight && cameraStyle == 1
+        aircraft.isHidden = !flight || cockpitVisible
+        cockpit?.root.isHidden = !cockpitVisible
+        if cockpitVisible, let cockpit {
+            cockpit.root.position = planePosition
+            cockpit.root.eulerAngles = aircraft.eulerAngles
+            camera.position = cockpit.root.convertPosition(cockpit.eye, to: scene.rootNode)
+            let yaw = simd_quatf(angle: cameraLookYaw, axis: SIMD3<Float>(0, 1, 0))
+            let pitch = simd_quatf(angle: cameraLookPitch, axis: SIMD3<Float>(1, 0, 0))
+            camera.simdOrientation = cockpit.root.simdOrientation * yaw * pitch
+            camera.camera?.fieldOfView = 72
+            return
+        }
+        camera.camera?.fieldOfView = 64
         let distance: Float
         let elevation: Float
         switch (flight, cameraStyle) {
         case (true, 0): distance = activeAircraft.chaseDistance; elevation = 24
-        case (true, 1): distance = 2; elevation = 4.3
         case (true, _): distance = activeAircraft.chaseDistance * 1.75; elevation = 95
         case (false, 0): distance = 12; elevation = 5
         case (false, 1): distance = -1.7; elevation = 1.85
         case (false, _): distance = 24; elevation = 27
         }
-        let x = position.x + sin(heading) * distance
-        let z = position.z + cos(heading) * distance
-        let wanted = SCNVector3(x, position.y + elevation, z)
+        let angle = heading + cameraOrbitYaw
+        let wanted = SCNVector3(position.x + sin(angle) * distance * cos(cameraOrbitElevation),
+                                position.y + elevation + distance * sin(cameraOrbitElevation),
+                                position.z + cos(angle) * distance * cos(cameraOrbitElevation))
         let factor = min(1, dt * (cameraStyle == 1 ? 8 : 4.5))
         camera.position = SCNVector3(camera.position.x + (wanted.x - camera.position.x) * factor,
                                      camera.position.y + (wanted.y - camera.position.y) * factor,
@@ -608,6 +670,14 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         camera.look(at: SCNVector3(position.x - sin(heading) * lookAhead,
                                   position.y + (flight ? 1 : 1.3),
                                   position.z - cos(heading) * lookAhead))
+    }
+
+    private func configureCockpit() {
+        cockpit?.root.removeFromParentNode()
+        let built = NativeCockpit(profile: BrowserFlightProfiles.profile(for: activeAircraft))
+        built.root.isHidden = true
+        scene.rootNode.addChildNode(built.root)
+        cockpit = built
     }
 
     private static func loadVehicle(_ name: String, fallback: SCNNode,

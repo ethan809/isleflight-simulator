@@ -5,6 +5,8 @@ struct NativeSceneView: UIViewRepresentable {
     @ObservedObject var engine: GameEngine
     let quality: GraphicsQuality
 
+    func makeCoordinator() -> Coordinator { Coordinator(engine: engine) }
+
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero)
         view.scene = engine.scene
@@ -16,13 +18,38 @@ struct NativeSceneView: UIViewRepresentable {
         view.preferredFramesPerSecond = 60
         view.antialiasingMode = .multisampling4X
         view.autoenablesDefaultLighting = false
-        view.isUserInteractionEnabled = false
+        view.isUserInteractionEnabled = true
+        let pan = UIPanGestureRecognizer(target: context.coordinator,
+                                         action: #selector(Coordinator.handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = false
+        view.addGestureRecognizer(pan)
         return view
     }
 
     func updateUIView(_ view: SCNView, context: Context) {
         view.preferredFramesPerSecond = quality == .low ? 30 : 60
         view.antialiasingMode = quality == .low ? .none : .multisampling4X
+        context.coordinator.engine = engine
+    }
+
+    final class Coordinator: NSObject {
+        var engine: GameEngine
+        private var previous = CGPoint.zero
+
+        init(engine: GameEngine) { self.engine = engine }
+
+        @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+            let point = recognizer.translation(in: recognizer.view)
+            if recognizer.state == .began { previous = point }
+            if recognizer.state == .began || recognizer.state == .changed {
+                engine.dragCamera(dx: point.x - previous.x, dy: point.y - previous.y)
+                previous = point
+            }
+            if recognizer.state == .cancelled || recognizer.state == .ended {
+                previous = .zero
+            }
+        }
     }
 }
 
@@ -76,7 +103,11 @@ struct GameView: View {
         .onAppear {
             // Allows an automated native iPhone Simulator screenshot to test
             // the actual 3D scene with the HUD rather than the startup menu.
-            if ProcessInfo.processInfo.arguments.contains("--smoke-flight") {
+            if ProcessInfo.processInfo.arguments.contains("--smoke-cockpit") {
+                engine.start(.flight)
+                engine.cycleCamera()
+                showingMenu = false
+            } else if ProcessInfo.processInfo.arguments.contains("--smoke-flight") {
                 engine.start(.flight)
                 showingMenu = false
             } else if ProcessInfo.processInfo.arguments.contains("--smoke-drive") {
@@ -118,6 +149,9 @@ struct GameView: View {
             VStack(alignment: .trailing, spacing: 5) {
                 Text(engine.mode == .flight ? "YOKE · THROTTLE" : "STEER · ACCELERATE · BRAKE")
                     .font(.system(size: 10, weight: .bold, design: .rounded))
+                Text("DRAG SKY TO LOOK")
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.65))
                 Text(engine.mode == .flight ? engine.throttleText : engine.surfaceText)
                     .font(.system(size: 14, weight: .bold, design: .monospaced))
             }

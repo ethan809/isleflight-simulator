@@ -28,6 +28,12 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
   hatchback, and SUV.
 - Multi-touch yoke, left/right rudder pedals, throttle, wheel brakes, flaps,
   landing gear, speed/altitude/airframe warnings and three camera angles.
+- Native 3D cockpit in the second camera view, including windscreen frames,
+  an overhead panel, a moving yoke and three live perspective-correct
+  avionics displays (attitude, navigation and engine/landing systems). The
+  fighter jets use a narrower two-display flight deck.
+- Drag the scenery to look around inside the cockpit, or orbit the external
+  chase camera; the cockpit camera now inherits aircraft pitch and roll.
 - Low / Medium / High graphics quality selection (Low hides detail meshes,
   reduces render frame rate and disables antialiasing).
 - **Nearby peer-to-peer multiplayer:** one iPhone taps Host, another taps
@@ -41,7 +47,8 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
 
 **Still different from the browser:** The native scenery currently covers
 the Wick area only, not the full original map regions (Highlands, England,
-USA and islands). The browser's full 3D cockpit, aircraft-livery menu,
+USA and islands). The browser's fully modelled, aircraft-specific cockpit,
+aircraft-livery menu,
 on-foot exploration, AI traffic, visual mesh crumpling/debris, advanced
 weather, keyboard/gamepad input and full flight-plan UI have not all been
 ported. Wind, building/terrain detail and some landing edge cases are not
