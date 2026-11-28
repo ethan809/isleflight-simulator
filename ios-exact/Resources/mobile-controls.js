@@ -5,6 +5,12 @@
   if (document.getElementById('iphoneFlightControls')) return;
   const style = document.createElement('style');
   style.textContent = `
+    #iphoneFlightControls.isCollapsed{display:none}
+    #iphoneControlToggle{position:fixed;right:max(12px,env(safe-area-inset-right));
+      bottom:max(9px,env(safe-area-inset-bottom));z-index:7;pointer-events:auto;
+      padding:7px 11px;border:1px solid #a8cfcc99;border-radius:9px;
+      background:#0b2839dd;color:#efffff;font:700 11px system-ui;
+      touch-action:manipulation;-webkit-tap-highlight-color:transparent}
     #iphoneFlightControls{position:fixed;inset:auto 0 45px;display:flex;
       justify-content:space-between;align-items:flex-end;pointer-events:none;
       padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));
@@ -35,8 +41,11 @@
       #iphoneFlightControls .mobileAction{width:56px;height:40px;font-size:9px}}
   `;
   document.head.appendChild(style);
+  // Keep the original website unobstructed until the player asks for touch
+  // controls. A Bluetooth keyboard/controller can be used with them hidden.
   const root = document.createElement('div');
   root.id = 'iphoneFlightControls';
+  root.classList.add('isCollapsed');
   root.innerHTML = `<div class="mobilePad" role="group" aria-label="Flight yoke or car steering">
     <div class="mobileKnob"></div><span class="mobileLabel">YOKE / STEER</span></div>
     <div class="mobileActions">
@@ -48,6 +57,13 @@
       <button class="mobileAction" data-hold="s">THROTTLE<br>−</button>
     </div>`;
   document.body.appendChild(root);
+  const toggle = document.createElement('button');
+  toggle.id = 'iphoneControlToggle';
+  toggle.type = 'button';
+  toggle.textContent = '🎮 Show controls';
+  toggle.setAttribute('aria-controls', root.id);
+  toggle.setAttribute('aria-expanded', 'false');
+  document.body.appendChild(toggle);
 
   const pressed = new Set();
   const setKey = (key, down) => {
@@ -118,6 +134,13 @@
     padPointer = null;
     root.querySelectorAll('.pressed').forEach(node => node.classList.remove('pressed'));
   };
+  toggle.addEventListener('click', () => {
+    const expanded = root.classList.contains('isCollapsed');
+    if (!expanded) stopInputs();
+    root.classList.toggle('isCollapsed', !expanded);
+    toggle.textContent = expanded ? '✕ Hide controls' : '🎮 Show controls';
+    toggle.setAttribute('aria-expanded', String(expanded));
+  });
   window.addEventListener('blur', stopInputs);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopInputs();

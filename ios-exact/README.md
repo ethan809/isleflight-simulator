@@ -12,11 +12,38 @@ launch. It is a genuine installable iOS app, but its game engine is web-based
 by design so the website and app remain visually and mechanically identical
 at the source-code level.
 
+The WebView is full-screen and landscape-only. It uses a fixed 1× page zoom
+and a device-width viewport, with browser pinch/page zoom switched off so
+double-tapping the screen cannot magnify the page like a normal mobile site.
+This preserves the site's layout and leaves the game's own camera alone.
+
 There are still platform differences between Chrome and iOS WebKit: GPU
 backends, font rasterisation, touch input and performance can vary. iOS uses
 the game's existing WebGL fallback if WebGPU is unavailable. The native app
-injects a small touch yoke/throttle/rudder/brake overlay because the website
-was built around keyboard/mouse input.
+injects touch yoke/throttle/rudder/brake controls because the website was
+built around keyboard/mouse input. To keep the original view unobstructed,
+these controls are **hidden initially**; tap **🎮 Show controls** in-game to
+reveal them, or **✕ Hide controls** to return to the website view.
+
+### Optional iOS memory capability
+
+`EnhancedMemory.entitlements` contains Apple's *Increased Memory Limit*
+(`com.apple.developer.kernel.increased-memory-limit`) and *Extended Virtual
+Addressing* (`com.apple.developer.kernel.extended-virtual-addressing`)
+entitlements. They are intentionally **not enabled in the default IPA**:
+availability depends on device model and signing/provisioning, and an app can
+fail to install when its signature claims unsupported entitlements. The first
+can raise the native app's memory ceiling on supported devices; the second
+expands virtual address space, **not physical RAM**. Neither guarantees more
+memory for a separate WebKit web-content process or improves frame rate by
+itself. Developers with matching provisioning can set
+`CODE_SIGN_ENTITLEMENTS=ios-exact/EnhancedMemory.entitlements` in their signed
+Xcode build after verifying both capabilities are supported.
+
+JavaScript JIT execution in `WKWebView` is managed by the operating system;
+there is no general-purpose iOS “JIT boost” switch for this app. The macOS
+Hardened Runtime `com.apple.security.cs.allow-jit` entitlement is not a
+shortcut for speeding up an iPhone WebView.
 
 The previous fully native SceneKit recreation remains in `ios/` as an
 experimental alternative. It is **not** the same renderer as the website.
@@ -25,3 +52,5 @@ To download: open **GitHub Actions → Build exact iOS website edition**, then
 download the latest `IsleflightExact-unsigned-IPA` artifact. Like the other
 project's IPA, this is unsigned and must be signed with your own Apple account
 using Xcode, AltStore or Sideloadly before installing on a real iPhone.
+Its app identifier ends in `.exact`. Do not install the old `ios/` SceneKit
+prototype if you want the original website graphics.

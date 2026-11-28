@@ -22,7 +22,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Isleflight
+        CFBundleDisplayName: Isleflight Exact
         UILaunchScreen: {}
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations:

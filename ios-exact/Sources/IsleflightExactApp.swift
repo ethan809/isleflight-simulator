@@ -55,6 +55,30 @@ struct FlightWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
+        // A real app viewport: keep the site's CSS pixels 1:1 with the
+        // device and prevent Safari-style pinch/double-tap page magnification.
+        // This does not alter the game's own 3D camera or render scaling.
+        let fixedViewport = #"""
+        (() => {
+          const lockViewport = () => {
+            let viewport = document.querySelector('meta[name="viewport"]');
+            if (!viewport) {
+              viewport = document.createElement('meta');
+              viewport.name = 'viewport';
+              document.head.appendChild(viewport);
+            }
+            viewport.content = 'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+            document.documentElement.style.webkitTextSizeAdjust = '100%';
+          };
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', lockViewport, { once: true });
+          } else {
+            lockViewport();
+          }
+        })();
+        """#
+        config.userContentController.addUserScript(WKUserScript(source: fixedViewport,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         if ProcessInfo.processInfo.arguments.contains("--smoke-web") {
             let diagnostics = #"""
             (() => {
@@ -77,6 +101,8 @@ struct FlightWebView: UIViewRepresentable {
                   'FRAME ' + typeof frame + '\n' +
                   'HUD ' + (document.getElementById('gsVal')?.textContent ?? '?') + '\n' +
                   'MOBILE ' + !!document.getElementById('iphoneFlightControls') + '\n' +
+                  'VIEW ' + innerWidth + '×' + innerHeight + ' @' + devicePixelRatio + '\n' +
+                  'ZOOM ' + (window.visualViewport?.scale ?? '?') + '\n' +
                   failures.slice(0, 3).join('\n');
               };
               document.addEventListener('DOMContentLoaded', show);
@@ -104,8 +130,13 @@ struct FlightWebView: UIViewRepresentable {
         view.backgroundColor = UIColor(red: 0.14, green: 0.28, blue: 0.34, alpha: 1)
         view.scrollView.isScrollEnabled = false
         view.scrollView.bounces = false
+        view.scrollView.bouncesZoom = false
+        view.scrollView.minimumZoomScale = 1
+        view.scrollView.maximumZoomScale = 1
+        view.scrollView.pinchGestureRecognizer?.isEnabled = false
         view.scrollView.contentInsetAdjustmentBehavior = .never
         view.allowsBackForwardNavigationGestures = false
+        view.pageZoom = 1
         if #available(iOS 16.4, *) { view.isInspectable = true }
         view.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/index.html")!))
         return view
