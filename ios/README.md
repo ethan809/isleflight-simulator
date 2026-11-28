@@ -75,6 +75,10 @@ The car's original compressed KTX2 textures are stripped for this simplified
 native model; its geometry and material colours remain. These conversion
 steps aren't needed to build the checked-in iOS project.
 
+The native build validates the checksums in
+`ios/Resources/asset-manifest.sha256` before compiling, so a damaged or
+incomplete mesh/texture upload cannot silently make the game look worse.
+
 ## Attribution
 
 - Boeing 737 mesh (`B737.flightgear.glb` → `plane.obj`): **FlightGear

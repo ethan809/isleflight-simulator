@@ -16,6 +16,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Verify complete game graphics assets
+        run: shasum -a 256 -c ios/Resources/asset-manifest.sha256
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate native Xcode project
