@@ -1,0 +1,45 @@
+name: Build native iOS app
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ios.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: iPhone app (unsigned IPA)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate native Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+      - name: Build for physical iPhone
+        run: |
+          xcodebuild \
+            -project ios/IsleflightNative.xcodeproj \
+            -scheme IsleflightNative \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/isleflight-build" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/isleflight-build/Build/Products/Release-iphoneos/IsleflightNative.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$GITHUB_WORKSPACE/IsleflightNative-unsigned.ipa" Payload
+      - name: Upload IPA download
+        uses: actions/upload-artifact@v4
+        with:
+          name: IsleflightNative-unsigned-IPA
+          path: IsleflightNative-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 30

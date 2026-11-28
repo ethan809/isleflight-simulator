@@ -1,0 +1,408 @@
+import Foundation
+import SwiftUI
+import SceneKit
+
+enum GameMode: Equatable {
+    case flight
+    case driving
+}
+
+enum GameButton {
+    case accelerate
+    case brake
+    case throttleUp
+    case throttleDown
+}
+
+private struct PlayerInput {
+    var x: Float = 0
+    var y: Float = 0
+    var accelerate = false
+    var brake = false
+    var throttleUp = false
+    var throttleDown = false
+}
+
+/// SceneKit renders with Apple's native 3D engine. There is no WebKit component.
+final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
+    @Published private(set) var mode: GameMode = .flight
+    @Published private(set) var speedText = "0 KT"
+    @Published private(set) var altitudeText = "ALT 120 M"
+    @Published private(set) var throttleText = "THR 62%"
+    @Published private(set) var surfaceText = "ON ROAD"
+
+    let scene: SCNScene
+    let camera = SCNNode()
+
+    private let world: NativeWorld
+    private let aircraft: SCNNode
+    private let car: SCNNode
+    private let inputLock = NSLock()
+    private var input = PlayerInput()
+    private var requestedMode: GameMode?
+    private var requestedQuality: GraphicsQuality?
+    private var paused = true
+
+    // All simulation state is owned by SceneKit's update callback.
+    private var activeMode: GameMode = .flight
+    private var lastFrameTime: TimeInterval = 0
+    private var lastHUDTime: TimeInterval = 0
+    private var cameraStyle = 0
+    private var requestedCameraChange = false
+    private var heading: Float = -0.61
+    private var flightPitch: Float = 0
+    private var flightBank: Float = 0
+    private var throttle: Float = 0.62
+    private var airspeed: Float = 67
+    private var verticalSpeed: Float = 0
+    private var carSpeed: Float = 0
+    private var carSteering: Float = 0
+    private var carPosition = SCNVector3Zero
+    private var planePosition = SCNVector3(0, 125, 0)
+    private var roadCheckTime: Float = 0
+    private var onRoad = true
+
+    override init() {
+        let built = WorldBuilder.make()
+        world = built
+        scene = built.scene
+        aircraft = Self.loadVehicle("plane", fallback: Self.fallbackPlane())
+        car = Self.loadVehicle("car", fallback: Self.fallbackCar())
+        super.init()
+
+        scene.rootNode.addChildNode(aircraft)
+        scene.rootNode.addChildNode(car)
+        aircraft.castsShadow = true
+        car.castsShadow = true
+        car.isHidden = true
+
+        let cameraComponent = SCNCamera()
+        cameraComponent.fieldOfView = 64
+        cameraComponent.zNear = 0.15
+        cameraComponent.zFar = 14000
+        camera.camera = cameraComponent
+        scene.rootNode.addChildNode(camera)
+        reset(to: .flight)
+    }
+
+    func start(_ selected: GameMode) {
+        mode = selected
+        inputLock.lock()
+        input = PlayerInput()
+        requestedMode = selected
+        paused = false
+        inputLock.unlock()
+    }
+
+    func pause() {
+        inputLock.lock()
+        paused = true
+        input = PlayerInput()
+        inputLock.unlock()
+    }
+
+    func setJoystick(x: Float, y: Float) {
+        inputLock.lock()
+        input.x = max(-1, min(1, x))
+        input.y = max(-1, min(1, y))
+        inputLock.unlock()
+    }
+
+    func setButton(_ key: GameButton, pressed: Bool) {
+        inputLock.lock()
+        switch key {
+        case .accelerate: input.accelerate = pressed
+        case .brake: input.brake = pressed
+        case .throttleUp: input.throttleUp = pressed
+        case .throttleDown: input.throttleDown = pressed
+        }
+        inputLock.unlock()
+    }
+
+    func cycleCamera() {
+        inputLock.lock()
+        requestedCameraChange = true
+        inputLock.unlock()
+    }
+
+    func setQuality(_ quality: GraphicsQuality) {
+        inputLock.lock()
+        requestedQuality = quality
+        inputLock.unlock()
+    }
+
+    func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        guard lastFrameTime > 0 else {
+            lastFrameTime = time
+            return
+        }
+        let dt = Float(max(0.001, min(0.05, time - lastFrameTime)))
+        lastFrameTime = time
+
+        inputLock.lock()
+        let state = input
+        let modeChange = requestedMode
+        let qualityChange = requestedQuality
+        let changeCamera = requestedCameraChange
+        let isPaused = paused
+        requestedMode = nil
+        requestedQuality = nil
+        requestedCameraChange = false
+        inputLock.unlock()
+
+        if let modeChange { reset(to: modeChange) }
+        if let qualityChange { world.details.isHidden = qualityChange == .low }
+        if changeCamera { cameraStyle = (cameraStyle + 1) % 3 }
+        guard !isPaused else { return }
+
+        switch activeMode {
+        case .flight: updateFlight(state, dt: dt)
+        case .driving: updateCar(state, dt: dt)
+        }
+
+        updateCamera(dt: dt)
+        if time - lastHUDTime > 0.16 {
+            lastHUDTime = time
+            let speed = activeMode == .flight ? Int(max(0, airspeed) * 1.94384) : Int(abs(carSpeed) * 3.6)
+            let speedLabel = "\(speed) \(activeMode == .flight ? "KT" : "KM/H")"
+            let altLabel = "ALT \(Int(max(0, planePosition.y))) M"
+            let powerLabel = "THR \(Int(throttle * 100))%"
+            let roadLabel = onRoad ? "ON ROAD" : "OFF ROAD"
+            DispatchQueue.main.async { [weak self] in
+                self?.speedText = speedLabel
+                self?.altitudeText = altLabel
+                self?.throttleText = powerLabel
+                self?.surfaceText = roadLabel
+            }
+        }
+    }
+
+    private func reset(to newMode: GameMode) {
+        activeMode = newMode
+        cameraStyle = 0
+        if newMode == .flight {
+            heading = -0.61
+            flightPitch = 0
+            flightBank = 0
+            throttle = 0.62
+            airspeed = 67
+            verticalSpeed = 0
+            planePosition = SCNVector3(0, 125, 0)
+            aircraft.position = planePosition
+            aircraft.eulerAngles = SCNVector3(0, heading, 0)
+            aircraft.isHidden = false
+            car.isHidden = true
+        } else {
+            let spawn = world.carSpawn
+            heading = spawn.yaw
+            carSpeed = 0
+            carSteering = 0
+            roadCheckTime = 0
+            onRoad = true
+            carPosition = SCNVector3(spawn.x, 0.16, spawn.z)
+            car.position = carPosition
+            car.eulerAngles = SCNVector3(0, heading, 0)
+            car.isHidden = false
+            aircraft.isHidden = true
+        }
+        // Snap camera on mode transitions to avoid flying across the entire map.
+        let target = newMode == .flight ? planePosition : carPosition
+        let distance: Float = newMode == .flight ? 63 : 11
+        camera.position = SCNVector3(target.x + sin(heading) * distance,
+                                    target.y + (newMode == .flight ? 25 : 5),
+                                    target.z + cos(heading) * distance)
+        camera.look(at: target)
+    }
+
+    private func updateFlight(_ state: PlayerInput, dt: Float) {
+        if state.throttleUp { throttle = min(1, throttle + dt * 0.40) }
+        if state.throttleDown { throttle = max(0, throttle - dt * 0.40) }
+
+        // Smoothed flight controls give a sense of mass. Pulling down on the
+        // visual joystick increases pitch; moving right rolls right.
+        let targetPitch = -state.y * 0.33
+        let targetBank = -state.x * 0.80
+        let smoothing = min(1, dt * 1.65)
+        flightPitch += (targetPitch - flightPitch) * smoothing
+        flightBank += (targetBank - flightBank) * smoothing
+
+        // A compact lift/drag model with stall onset, bank-induced turns,
+        // gravity and climb drag. It is separate from the webpage physics.
+        let angleOfAttack = flightPitch - atan2(verticalSpeed, max(airspeed, 1))
+        let liftCoefficient = max(0.12, min(1.65, 0.93 + angleOfAttack * 2.8))
+        let relativeSpeed = airspeed / 67
+        let lift = 9.81 * liftCoefficient * relativeSpeed * relativeSpeed * cos(flightBank)
+        let drag = 0.00095 * airspeed * airspeed + 0.95
+        let thrust = throttle * 12.0
+        airspeed = max(14, min(190, airspeed + (thrust - drag - 9.81 * sin(flightPitch)) * dt))
+        verticalSpeed += (lift - 9.81 - verticalSpeed * 0.14) * dt
+        verticalSpeed = max(-55, min(55, verticalSpeed))
+        heading += (-sin(flightBank)) * (9.81 / max(airspeed, 25)) * dt
+
+        let horizontal = airspeed * cos(flightPitch)
+        planePosition.x -= sin(heading) * horizontal * dt
+        planePosition.z -= cos(heading) * horizontal * dt
+        planePosition.y += verticalSpeed * dt
+
+        // Landing and low-speed ground movement without tunnelling below land.
+        if planePosition.y < 3.5 {
+            planePosition.y = 3.5
+            verticalSpeed = max(0, verticalSpeed) * 0.20
+            airspeed *= max(0.4, 1 - dt * 0.11)
+        }
+
+        aircraft.position = planePosition
+        aircraft.eulerAngles = SCNVector3(flightPitch, heading, flightBank)
+    }
+
+    private func updateCar(_ state: PlayerInput, dt: Float) {
+        roadCheckTime -= dt
+        if roadCheckTime <= 0 {
+            roadCheckTime = 0.2
+            onRoad = WorldBuilder.distanceToRoad(x: carPosition.x, z: carPosition.z,
+                                                  roads: world.roads) < 3.3
+        }
+
+        let traction: Float = onRoad ? 1 : 0.45
+        let acceleration: Float = onRoad ? 10.5 : 4.5
+        let maxSpeed: Float = onRoad ? 60 : 24
+
+        if state.accelerate {
+            carSpeed += acceleration * dt
+        } else if carSpeed > 0 {
+            carSpeed = max(0, carSpeed - (1.2 + abs(carSpeed) * 0.037) * dt)
+        } else if carSpeed < 0 {
+            carSpeed = min(0, carSpeed + 2.0 * dt)
+        }
+
+        if state.brake {
+            if carSpeed > 0.25 {
+                carSpeed = max(0, carSpeed - 22 * traction * dt)
+            } else {
+                carSpeed = max(-8, carSpeed - 5 * dt)
+            }
+        }
+        carSpeed = max(-8, min(maxSpeed, carSpeed))
+
+        // Speed-sensitive bicycle steering, with smooth rack response.
+        let steeringLimit = max(0.18, 0.54 - abs(carSpeed) * 0.005)
+        let targetSteering = state.x * steeringLimit
+        carSteering += (targetSteering - carSteering) * min(1, dt * 6)
+        let wheelbase: Float = 2.8
+        let yawRate = carSpeed / wheelbase * tan(carSteering) * traction
+        heading -= yawRate * dt
+
+        // Gentle lateral loss of grip at high speeds is represented by lower
+        // off-road traction and an extra drag penalty instead of instant stops.
+        if !onRoad {
+            carSpeed *= max(0, 1 - dt * (0.75 + abs(carSteering) * 1.6))
+        }
+
+        carPosition.x -= sin(heading) * carSpeed * dt
+        carPosition.z -= cos(heading) * carSpeed * dt
+        carPosition.y = 0.16
+        car.position = carPosition
+        let bodyRoll = -carSteering * min(0.10, abs(carSpeed) * 0.003)
+        car.eulerAngles = SCNVector3(0, heading, bodyRoll)
+    }
+
+    private func updateCamera(dt: Float) {
+        let flight = activeMode == .flight
+        let position = flight ? planePosition : carPosition
+        let distance: Float
+        let elevation: Float
+        switch (flight, cameraStyle) {
+        case (true, 0): distance = 70; elevation = 24
+        case (true, 1): distance = 2; elevation = 4.3
+        case (true, _): distance = 120; elevation = 95
+        case (false, 0): distance = 12; elevation = 5
+        case (false, 1): distance = -1.7; elevation = 1.85
+        case (false, _): distance = 24; elevation = 27
+        }
+        let x = position.x + sin(heading) * distance
+        let z = position.z + cos(heading) * distance
+        let wanted = SCNVector3(x, position.y + elevation, z)
+        let factor = min(1, dt * (cameraStyle == 1 ? 8 : 4.5))
+        camera.position = SCNVector3(camera.position.x + (wanted.x - camera.position.x) * factor,
+                                     camera.position.y + (wanted.y - camera.position.y) * factor,
+                                     camera.position.z + (wanted.z - camera.position.z) * factor)
+        let lookAhead: Float = flight ? 30 : 7
+        camera.look(at: SCNVector3(position.x - sin(heading) * lookAhead,
+                                  position.y + (flight ? 1 : 1.3),
+                                  position.z - cos(heading) * lookAhead))
+    }
+
+    private static func loadVehicle(_ name: String, fallback: SCNNode) -> SCNNode {
+        let paths = ["Models/\(name).obj", "\(name).obj"]
+        for path in paths {
+            guard let scene = SCNScene(named: path) else { continue }
+            let root = SCNNode()
+            for child in scene.rootNode.childNodes {
+                child.removeFromParentNode()
+                root.addChildNode(child)
+            }
+            if !root.childNodes.isEmpty { return root }
+        }
+        return fallback
+    }
+
+    private static func matte(_ color: UIColor, metalness: CGFloat = 0.1) -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .physicallyBased
+        material.diffuse.contents = color
+        material.metalness.contents = metalness
+        material.roughness.contents = 0.5
+        return material
+    }
+
+    private static func fallbackPlane() -> SCNNode {
+        let result = SCNNode()
+        let white = matte(UIColor(red: 0.88, green: 0.93, blue: 0.95, alpha: 1), metalness: 0.3)
+        let blue = matte(UIColor(red: 0.15, green: 0.34, blue: 0.48, alpha: 1))
+        let fuselage = SCNCylinder(radius: 2.1, height: 31)
+        fuselage.firstMaterial = white
+        let body = SCNNode(geometry: fuselage)
+        body.eulerAngles.x = .pi / 2
+        result.addChildNode(body)
+        let wings = SCNBox(width: 33, height: 0.32, length: 5.6, chamferRadius: 0.3)
+        wings.firstMaterial = white
+        let wing = SCNNode(geometry: wings)
+        result.addChildNode(wing)
+        let tail = SCNBox(width: 12, height: 0.28, length: 3.3, chamferRadius: 0.2)
+        tail.firstMaterial = white
+        let tailNode = SCNNode(geometry: tail)
+        tailNode.position.z = 11
+        result.addChildNode(tailNode)
+        let fin = SCNBox(width: 0.4, height: 5, length: 5, chamferRadius: 0.2)
+        fin.firstMaterial = blue
+        let finNode = SCNNode(geometry: fin)
+        finNode.position = SCNVector3(0, 2.5, 11)
+        result.addChildNode(finNode)
+        return result
+    }
+
+    private static func fallbackCar() -> SCNNode {
+        let result = SCNNode()
+        let body = SCNBox(width: 2.1, height: 0.68, length: 4.4, chamferRadius: 0.25)
+        body.firstMaterial = matte(UIColor(red: 0.1, green: 0.61, blue: 0.87, alpha: 1), metalness: 0.65)
+        let bodyNode = SCNNode(geometry: body)
+        bodyNode.position.y = 0.78
+        result.addChildNode(bodyNode)
+        let roof = SCNBox(width: 1.73, height: 0.78, length: 2.15, chamferRadius: 0.35)
+        roof.firstMaterial = matte(UIColor(red: 0.08, green: 0.18, blue: 0.25, alpha: 1))
+        let roofNode = SCNNode(geometry: roof)
+        roofNode.position = SCNVector3(0, 1.42, 0.18)
+        result.addChildNode(roofNode)
+        for x: Float in [-1.05, 1.05] {
+            for z: Float in [-1.4, 1.4] {
+                let wheel = SCNCylinder(radius: 0.37, height: 0.23)
+                wheel.firstMaterial = matte(.darkGray)
+                let node = SCNNode(geometry: wheel)
+                node.eulerAngles.z = .pi / 2
+                node.position = SCNVector3(x, 0.36, z)
+                result.addChildNode(node)
+            }
+        }
+        return result
+    }
+}
