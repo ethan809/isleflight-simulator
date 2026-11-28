@@ -63,7 +63,6 @@ jobs:
           retention-days: 30
           if-no-files-found: error
       - name: iPhone simulator launch screenshot
-        continue-on-error: true
         run: |
           xcodebuild \
             -project ios-exact/IsleflightExact.xcodeproj \
@@ -82,9 +81,9 @@ jobs:
           # page transfers over HTTP, not merely that the app compiled.
           HTTP_OK=0
           for attempt in {1..8}; do
-            if curl --fail --silent --show-error --max-time 15 \\
-                'http://127.0.0.1:37377/index.html' \\
-                -o "$RUNNER_TEMP/isleflight-served.html" && \\
+            if curl --fail --silent --show-error --max-time 15 \
+                'http://127.0.0.1:37377/index.html' \
+                -o "$RUNNER_TEMP/isleflight-served.html" && \
                 cmp -s ios-exact/Game/index.html "$RUNNER_TEMP/isleflight-served.html"; then
               HTTP_OK=1
               break
@@ -94,6 +93,8 @@ jobs:
           echo "Full offline HTTP response verified: $HTTP_OK"
           sleep 35
           xcrun simctl io "$SIMULATOR_ID" screenshot "$GITHUB_WORKSPACE/Isleflight-exact-iPhone-preview.png"
+          xcrun simctl spawn "$SIMULATOR_ID" log show --style compact --last 5m \
+            --predicate 'process == "IsleflightExact"' | grep ISLEFLIGHT | tail -n 50 || true
           test "$HTTP_OK" -eq 1
       - name: Upload iPhone screenshot
         if: always()
