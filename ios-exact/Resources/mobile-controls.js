@@ -1,0 +1,125 @@
+// This file is injected only into the offline iPhone app. It does not replace
+// any game code. Its buttons send the same key events as the website's WASD,
+// arrow, rudder and brake controls, so browser physics remain unchanged.
+(() => {
+  if (document.getElementById('iphoneFlightControls')) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    #iphoneFlightControls{position:fixed;inset:auto 0 45px;display:flex;
+      justify-content:space-between;align-items:flex-end;pointer-events:none;
+      padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));
+      z-index:5;font:800 11px system-ui;color:white;user-select:none;-webkit-user-select:none}
+    #iphoneFlightControls *{box-sizing:border-box;touch-action:none}
+    #iphoneFlightControls .mobilePad{width:116px;height:116px;position:relative;
+      border-radius:50%;background:#0c2734b8;border:2px solid #8ac7cc9a;
+      box-shadow:0 6px 20px #071b26aa;pointer-events:auto}
+    #iphoneFlightControls .mobilePad:before,#iphoneFlightControls .mobilePad:after{
+      content:'';position:absolute;background:#c6f4ed4a;left:50%;top:12px;width:1px;height:88px}
+    #iphoneFlightControls .mobilePad:after{transform:rotate(90deg)}
+    #iphoneFlightControls .mobileKnob{position:absolute;left:35px;top:35px;width:42px;
+      height:42px;border-radius:50%;border:2px solid #c0fff5;background:#1b788c;
+      box-shadow:0 0 13px #2bcde088;pointer-events:none}
+    #iphoneFlightControls .mobileLabel{position:absolute;bottom:-20px;left:0;right:0;
+      text-align:center;text-shadow:0 2px 5px #000}
+    #iphoneFlightControls .mobileActions{pointer-events:auto;display:grid;
+      grid-template-columns:repeat(3,64px);gap:6px;align-items:end}
+    #iphoneFlightControls .mobileAction{border-radius:12px;width:64px;height:47px;
+      background:#122f3edb;border:1px solid #b0d8d8a8;color:#f5ffff;
+      font:800 10px/1.25 system-ui;padding:5px 2px;touch-action:none}
+    #iphoneFlightControls .mobileAction.pressed{background:#72d4ca;color:#092632}
+    #iphoneFlightControls .mobileAction.brake{border-color:#f5ba85}
+    @media(max-height:410px){#iphoneFlightControls{bottom:30px}
+      #iphoneFlightControls .mobilePad{width:100px;height:100px}
+      #iphoneFlightControls .mobileKnob{left:29px;top:29px}
+      #iphoneFlightControls .mobileActions{grid-template-columns:repeat(3,56px);gap:4px}
+      #iphoneFlightControls .mobileAction{width:56px;height:40px;font-size:9px}}
+  `;
+  document.head.appendChild(style);
+  const root = document.createElement('div');
+  root.id = 'iphoneFlightControls';
+  root.innerHTML = `<div class="mobilePad" role="group" aria-label="Flight yoke or car steering">
+    <div class="mobileKnob"></div><span class="mobileLabel">YOKE / STEER</span></div>
+    <div class="mobileActions">
+      <button class="mobileAction" data-hold="z">RUDDER<br>LEFT</button>
+      <button class="mobileAction" data-hold="w">THROTTLE<br>+</button>
+      <button class="mobileAction" data-hold="x">RUDDER<br>RIGHT</button>
+      <button class="mobileAction" data-hold="arrowup">NOSE<br>DOWN</button>
+      <button class="mobileAction brake" data-hold=" ">WHEEL<br>BRAKE</button>
+      <button class="mobileAction" data-hold="s">THROTTLE<br>−</button>
+    </div>`;
+  document.body.appendChild(root);
+
+  const pressed = new Set();
+  const setKey = (key, down) => {
+    if (down === pressed.has(key)) return;
+    if (down) pressed.add(key); else pressed.delete(key);
+    window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {
+      key, bubbles: true, cancelable: true
+    }));
+  };
+  const activeAxes = new Set();
+  const pad = root.querySelector('.mobilePad');
+  const knob = root.querySelector('.mobileKnob');
+  let padPointer = null;
+  let lastAxes = [];
+  const axisKeys = ['a','d','arrowup','arrowdown'];
+  const setAxes = (x, y) => {
+    const wanted = [];
+    if (x < -.27) wanted.push('a');
+    if (x > .27) wanted.push('d');
+    if (y < -.27) wanted.push('arrowup');
+    if (y > .27) wanted.push('arrowdown');
+    axisKeys.forEach(key => setKey(key, wanted.includes(key)));
+    lastAxes = wanted;
+    const radius = pad.clientWidth / 2 - 22;
+    knob.style.transform = `translate(${x * radius}px,${y * radius}px)`;
+  };
+  const movePad = event => {
+    const box = pad.getBoundingClientRect();
+    const x = (event.clientX - box.left - box.width / 2) / (box.width * .36);
+    const y = (event.clientY - box.top - box.height / 2) / (box.height * .36);
+    setAxes(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
+  };
+  pad.addEventListener('pointerdown', e => {
+    e.preventDefault();e.stopPropagation();
+    if (padPointer !== null) return;
+    padPointer = e.pointerId;pad.setPointerCapture(e.pointerId);movePad(e);
+  });
+  pad.addEventListener('pointermove', e => {
+    if (e.pointerId !== padPointer) return;
+    e.preventDefault();e.stopPropagation();movePad(e);
+  });
+  const endPad = e => {
+    if (e.pointerId !== padPointer) return;
+    e.preventDefault();e.stopPropagation();padPointer = null;setAxes(0, 0);
+  };
+  pad.addEventListener('pointerup', endPad);
+  pad.addEventListener('pointercancel', endPad);
+  pad.addEventListener('lostpointercapture', endPad);
+
+  for (const button of root.querySelectorAll('[data-hold]')) {
+    const key = button.dataset.hold;
+    const release = event => {
+      event?.preventDefault();event?.stopPropagation();
+      button.classList.remove('pressed');setKey(key, false);
+    };
+    button.addEventListener('pointerdown', e => {
+      e.preventDefault();e.stopPropagation();
+      button.setPointerCapture(e.pointerId);
+      button.classList.add('pressed');setKey(key, true);
+    });
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('lostpointercapture', release);
+  }
+  const stopInputs = () => {
+    [...pressed].forEach(key => setKey(key, false));
+    knob.style.transform = '';
+    padPointer = null;
+    root.querySelectorAll('.pressed').forEach(node => node.classList.remove('pressed'));
+  };
+  window.addEventListener('blur', stopInputs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopInputs();
+  });
+})();
