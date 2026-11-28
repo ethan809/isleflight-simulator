@@ -88,6 +88,9 @@ final class LocalGameServer: ObservableObject {
                     .replacingOccurrences(of: "iosBuildingIndex%8!==0", with: "iosBuildingIndex%15!==0")
                 fileData = Data(safer.utf8)
             }
+            if relative == "index.html" && ProcessInfo.processInfo.arguments.contains("--smoke-web") {
+                NSLog("ISLEFLIGHT HTTP serving page: %d bytes", fileData.count)
+            }
             let mime: String
             switch URL(fileURLWithPath: relative).pathExtension.lowercased() {
             case "html": mime = "text/html; charset=utf-8"
@@ -121,6 +124,9 @@ final class LocalGameServer: ObservableObject {
                 // and surface as NSURLErrorNetworkConnectionLost (-1005).
                 connection.send(content: nil, contentContext: .finalMessage,
                                 isComplete: true, completion: .contentProcessed { _ in
+                    if message.count > 1024 * 1024 && ProcessInfo.processInfo.arguments.contains("--smoke-web") {
+                        NSLog("ISLEFLIGHT HTTP page write-close: %d bytes", message.count)
+                    }
                     self.queue.asyncAfter(deadline: .now() + 2) {
                         connection.cancel()
                     }
