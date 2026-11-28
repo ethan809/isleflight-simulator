@@ -2,6 +2,13 @@
 // any game code. Its buttons send the same key events as the website's WASD,
 // arrow, rudder and brake controls, so browser physics remain unchanged.
 (() => {
+  const install = () => {
+  // The 3D scene can start drawing before the page's load event fires. Add
+  // controls as soon as the document has a body, even during long asset loads.
+  if (!document.head || !document.body) {
+    setTimeout(install, 50);
+    return;
+  }
   if (document.getElementById('iphoneFlightControls')) return;
   const style = document.createElement('style');
   style.textContent = `
@@ -145,4 +152,6 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopInputs();
   });
+  };
+  install();
 })();

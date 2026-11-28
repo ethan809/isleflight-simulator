@@ -122,7 +122,7 @@ struct FlightWebView: UIViewRepresentable {
         if let scriptURL = Bundle.main.url(forResource: "mobile-controls", withExtension: "js"),
            let source = try? String(contentsOf: scriptURL, encoding: .utf8) {
             config.userContentController.addUserScript(WKUserScript(source: source,
-                injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
