@@ -69,6 +69,9 @@ struct GameView: View {
             if ProcessInfo.processInfo.arguments.contains("--smoke-flight") {
                 engine.start(.flight)
                 showingMenu = false
+            } else if ProcessInfo.processInfo.arguments.contains("--smoke-drive") {
+                engine.start(.driving)
+                showingMenu = false
             }
         }
     }

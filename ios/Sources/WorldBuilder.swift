@@ -46,7 +46,7 @@ enum WorldBuilder {
 
         let ambient = SCNLight()
         ambient.type = .ambient
-        ambient.intensity = 550
+        ambient.intensity = 385
         ambient.color = UIColor(red: 0.77, green: 0.85, blue: 1, alpha: 1)
         let ambientNode = SCNNode()
         ambientNode.light = ambient
@@ -54,7 +54,7 @@ enum WorldBuilder {
 
         let sun = SCNLight()
         sun.type = .directional
-        sun.intensity = 1250
+        sun.intensity = 890
         sun.castsShadow = true
         sun.shadowMapSize = CGSize(width: 1024, height: 1024)
         sun.shadowRadius = 5
@@ -211,7 +211,7 @@ enum WorldBuilder {
         runway.firstMaterial = material(UIColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 1))
         let runwayNode = SCNNode(geometry: runway)
         runwayNode.position = SCNVector3(0, HighlandTerrain.shared.height(x: 0, z: 0) + 0.12, 0)
-        runwayNode.eulerAngles.y = -0.61
+        runwayNode.eulerAngles.y = 0
         scene.rootNode.addChildNode(runwayNode)
 
         for i in -11...11 {

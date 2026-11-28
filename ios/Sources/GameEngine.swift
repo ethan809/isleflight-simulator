@@ -122,7 +122,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private var lastHUDTime: TimeInterval = 0
     private var cameraStyle = 0
     private var requestedCameraChange = false
-    private var heading: Float = -0.61
+    private var heading: Float = 0
     private var flightPitch: Float = 0
     private var flightBank: Float = 0
     private var throttle: Float = 0.62
@@ -130,6 +130,9 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private var verticalSpeed: Float = 0
     private var carSpeed: Float = 0
     private var carSteering: Float = 0
+    private var carSuspensionVelocity: Float = 0
+    private var carPitch: Float = 0
+    private var carLateralSlip: Float = 0
     private var carPosition = SCNVector3Zero
     private var planePosition = SCNVector3(0, 163, 0)
     private var roadCheckTime: Float = 0
@@ -338,7 +341,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         activeMode = newMode
         cameraStyle = 0
         if newMode == .flight {
-            heading = -0.61
+            heading = 0
             flightPitch = 0
             flightBank = 0
             throttle = 0.62
@@ -354,6 +357,9 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
             heading = spawn.yaw
             carSpeed = 0
             carSteering = 0
+            carSuspensionVelocity = 0
+            carPitch = 0
+            carLateralSlip = 0
             roadCheckTime = 0
             onRoad = true
             carPosition = SCNVector3(spawn.x,
@@ -459,12 +465,29 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
             carSpeed *= max(0, 1 - dt * (0.75 + abs(carSteering) * 1.6))
         }
 
-        carPosition.x -= sin(heading) * carSpeed * dt
-        carPosition.z -= cos(heading) * carSpeed * dt
-        carPosition.y = HighlandTerrain.shared.height(x: carPosition.x, z: carPosition.z) + 0.16
+        // Lateral slip reacts to tyre grip rather than snapping the body to
+        // each steering direction. Off-road tyres recover more slowly.
+        let wantedSlip = -carSteering * carSpeed * (onRoad ? 0.018 : 0.060)
+        carLateralSlip += (wantedSlip - carLateralSlip) * min(1, dt * (onRoad ? 3.8 : 1.0))
+        carPosition.x += (-sin(heading) * carSpeed + cos(heading) * carLateralSlip) * dt
+        carPosition.z += (-cos(heading) * carSpeed - sin(heading) * carLateralSlip) * dt
+
+        // A damped suspension follows the real elevation surface without the
+        // abrupt vertical jumps that appeared when driving over road slopes.
+        let roadY = HighlandTerrain.shared.height(x: carPosition.x, z: carPosition.z) + 0.16
+        carSuspensionVelocity += ((roadY - carPosition.y) * 45 - carSuspensionVelocity * 9) * dt
+        carPosition.y += carSuspensionVelocity * dt
+        let frontX = carPosition.x - sin(heading) * 2.1
+        let frontZ = carPosition.z - cos(heading) * 2.1
+        let rearX = carPosition.x + sin(heading) * 2.1
+        let rearZ = carPosition.z + cos(heading) * 2.1
+        let frontY = HighlandTerrain.shared.height(x: frontX, z: frontZ)
+        let rearY = HighlandTerrain.shared.height(x: rearX, z: rearZ)
+        let slope = atan2(frontY - rearY, 4.2)
+        carPitch += (slope - carPitch) * min(1, dt * 7)
         car.position = carPosition
         let bodyRoll = -carSteering * min(0.10, abs(carSpeed) * 0.003)
-        car.eulerAngles = SCNVector3(0, heading, bodyRoll)
+        car.eulerAngles = SCNVector3(carPitch, heading, bodyRoll)
     }
 
     private func updateCamera(dt: Float) {

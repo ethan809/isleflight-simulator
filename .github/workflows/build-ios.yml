@@ -63,11 +63,15 @@ jobs:
           xcrun simctl install "$SIMULATOR_ID" "$RUNNER_TEMP/isleflight-simulator-build/Build/Products/Release-iphonesimulator/IsleflightNative.app"
           xcrun simctl launch "$SIMULATOR_ID" com.ethan809.isleflight --smoke-flight
           sleep 8
-          xcrun simctl io "$SIMULATOR_ID" screenshot "$GITHUB_WORKSPACE/Isleflight-native-preview.png"
+          xcrun simctl io "$SIMULATOR_ID" screenshot "$GITHUB_WORKSPACE/Isleflight-native-flight-preview.png"
+          xcrun simctl terminate "$SIMULATOR_ID" com.ethan809.isleflight
+          xcrun simctl launch "$SIMULATOR_ID" com.ethan809.isleflight --smoke-drive
+          sleep 8
+          xcrun simctl io "$SIMULATOR_ID" screenshot "$GITHUB_WORKSPACE/Isleflight-native-driving-preview.png"
       - name: Upload native graphics preview
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: IsleflightNative-graphics-preview
-          path: Isleflight-native-preview.png
+          path: Isleflight-native-*-preview.png
           if-no-files-found: ignore

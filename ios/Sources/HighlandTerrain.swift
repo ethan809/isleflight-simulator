@@ -146,7 +146,7 @@ final class HighlandTerrain {
                                elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased
-        material.diffuse.contents = UIColor.white
+        material.diffuse.contents = UIColor(white: 0.78, alpha: 1)
         material.roughness.contents = 1
         material.isDoubleSided = true
         mesh.firstMaterial = material
