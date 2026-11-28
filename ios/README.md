@@ -17,10 +17,15 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
 - Multi-touch controls, speed/altitude HUD and three camera angles.
 - Low / Medium / High graphics quality selection (Low hides detail meshes,
   reduces render frame rate and disables antialiasing).
+- **Nearby peer-to-peer multiplayer:** one iPhone taps Host, another taps
+  Join; players share their vehicle positions directly over Apple's
+  MultipeerConnectivity and see each other moving in the game. Both devices
+  must be nearby, with Bluetooth/Wi-Fi enabled and Local Network access
+  allowed. This isn't an internet matchmaking service.
 - Imported native OBJ airplane and car meshes, converted from the repository's
   existing 3D assets. Built-in geometry fallback is included.
 
-**Not yet ported:** worldwide scenery, all aircraft/car choices, online peer-to-peer
+**Not yet ported:** worldwide scenery, all aircraft/car choices, internet peer-to-peer
 multiplayer, and the full browser game's features. This is an honest first
 native playable version, not a webpage in an app shell.
 

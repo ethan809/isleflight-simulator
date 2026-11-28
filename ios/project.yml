@@ -29,6 +29,9 @@ targets:
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        NSLocalNetworkUsageDescription: "Find and play Isleflight with nearby iPhones over the local network."
+        NSBonjourServices:
+          - _isleflight._tcp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ethan809.isleflight

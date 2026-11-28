@@ -33,6 +33,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
 
     let scene: SCNScene
     let camera = SCNNode()
+    let nearby = NearbySession()
 
     private let world: NativeWorld
     private let aircraft: SCNNode
@@ -42,6 +43,10 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private var requestedMode: GameMode?
     private var requestedQuality: GraphicsQuality?
     private var paused = true
+    private var latestPeers: [String: PeerTransform] = [:]
+    private var disconnectedPeerNames = Set<String>()
+    private var peerNodes: [String: (plane: SCNNode, car: SCNNode)] = [:]
+    private var lastPeerSyncTime: TimeInterval = 0
 
     // All simulation state is owned by SceneKit's update callback.
     private var activeMode: GameMode = .flight
@@ -83,6 +88,21 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         camera.camera = cameraComponent
         scene.rootNode.addChildNode(camera)
         reset(to: .flight)
+
+        nearby.onTransform = { [weak self] name, transform in
+            guard let self else { return }
+            self.inputLock.lock()
+            self.latestPeers[name] = transform
+            self.disconnectedPeerNames.remove(name)
+            self.inputLock.unlock()
+        }
+        nearby.onDisconnect = { [weak self] name in
+            guard let self else { return }
+            self.inputLock.lock()
+            self.latestPeers.removeValue(forKey: name)
+            self.disconnectedPeerNames.insert(name)
+            self.inputLock.unlock()
+        }
     }
 
     func start(_ selected: GameMode) {
@@ -145,14 +165,23 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let qualityChange = requestedQuality
         let changeCamera = requestedCameraChange
         let isPaused = paused
+        let peerUpdates = latestPeers
+        let lostPeers = disconnectedPeerNames
         requestedMode = nil
         requestedQuality = nil
         requestedCameraChange = false
+        disconnectedPeerNames.removeAll()
         inputLock.unlock()
 
         if let modeChange { reset(to: modeChange) }
         if let qualityChange { world.details.isHidden = qualityChange == .low }
         if changeCamera { cameraStyle = (cameraStyle + 1) % 3 }
+        for peer in lostPeers {
+            peerNodes[peer]?.plane.removeFromParentNode()
+            peerNodes[peer]?.car.removeFromParentNode()
+            peerNodes.removeValue(forKey: peer)
+        }
+        updateRemotePeers(peerUpdates, dt: dt)
         guard !isPaused else { return }
 
         switch activeMode {
@@ -161,6 +190,16 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         }
 
         updateCamera(dt: dt)
+        if time - lastPeerSyncTime > 0.12 {
+            lastPeerSyncTime = time
+            let flight = activeMode == .flight
+            let position = flight ? planePosition : carPosition
+            nearby.send(PeerTransform(flying: flight,
+                                      x: position.x, y: position.y, z: position.z,
+                                      yaw: heading,
+                                      pitch: flight ? flightPitch : 0,
+                                      bank: flight ? flightBank : 0))
+        }
         if time - lastHUDTime > 0.16 {
             lastHUDTime = time
             let speed = activeMode == .flight ? Int(max(0, airspeed) * 1.94384) : Int(abs(carSpeed) * 3.6)
@@ -174,6 +213,36 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
                 self?.throttleText = powerLabel
                 self?.surfaceText = roadLabel
             }
+        }
+    }
+
+    private func updateRemotePeers(_ updates: [String: PeerTransform], dt: Float) {
+        for (name, data) in updates {
+            let nodes: (plane: SCNNode, car: SCNNode)
+            if let existing = peerNodes[name] {
+                nodes = existing
+            } else {
+                let remotePlane = aircraft.clone()
+                let remoteCar = car.clone()
+                remotePlane.opacity = 0.79
+                remoteCar.opacity = 0.79
+                scene.rootNode.addChildNode(remotePlane)
+                scene.rootNode.addChildNode(remoteCar)
+                peerNodes[name] = (remotePlane, remoteCar)
+                nodes = (remotePlane, remoteCar)
+                remotePlane.position = SCNVector3(data.x, data.y, data.z)
+                remoteCar.position = SCNVector3(data.x, data.y, data.z)
+            }
+
+            nodes.plane.isHidden = !data.flying
+            nodes.car.isHidden = data.flying
+            let visible = data.flying ? nodes.plane : nodes.car
+            let alpha = min(1, dt * 10)
+            let wanted = SCNVector3(data.x, data.y, data.z)
+            visible.position = SCNVector3(visible.position.x + (wanted.x - visible.position.x) * alpha,
+                                          visible.position.y + (wanted.y - visible.position.y) * alpha,
+                                          visible.position.z + (wanted.z - visible.position.z) * alpha)
+            visible.eulerAngles = SCNVector3(data.pitch, data.yaw, data.bank)
         }
     }
 

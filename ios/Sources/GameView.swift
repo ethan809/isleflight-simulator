@@ -105,6 +105,8 @@ struct GameView: View {
             }
             .buttonStyle(HUDButtonStyle())
             .accessibilityLabel("Change camera")
+
+            NearbyStatus(session: engine.nearby)
         }
         .foregroundColor(.white)
     }
@@ -186,6 +188,8 @@ struct GameView: View {
                     .foregroundStyle(.white)
                     .padding(.top, 5)
 
+                    NearbyPanel(session: engine.nearby)
+
                     Text("Built with SwiftUI + SceneKit. No browser or WebView.")
                         .font(.system(size: 11))
                         .foregroundStyle(.white.opacity(0.60))
@@ -218,6 +222,50 @@ struct GameView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
+    }
+}
+
+private struct NearbyStatus: View {
+    @ObservedObject var session: NearbySession
+
+    var body: some View {
+        if session.peerCount > 0 {
+            Label("\(session.peerCount) ONLINE", systemImage: "person.2.fill")
+                .font(.system(size: 10, weight: .black, design: .rounded))
+                .foregroundStyle(.mint)
+                .padding(10)
+                .background(.black.opacity(0.54), in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+}
+
+private struct NearbyPanel: View {
+    @ObservedObject var session: NearbySession
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 9) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                Text("NEARBY MULTIPLAYER")
+                    .font(.system(size: 11, weight: .black, design: .rounded))
+                Text(session.status)
+                    .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.mint)
+                    .lineLimit(1)
+            }
+            HStack(spacing: 8) {
+                Button("HOST") { session.host() }
+                Button("JOIN") { session.join() }
+                Button("OFF") { session.stop() }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(.cyan)
+        }
+        .foregroundStyle(.white)
+        .padding(10)
+        .frame(maxWidth: 580)
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
