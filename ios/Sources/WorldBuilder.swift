@@ -58,7 +58,6 @@ enum WorldBuilder {
         sun.castsShadow = true
         sun.shadowMapSize = CGSize(width: 1024, height: 1024)
         sun.shadowRadius = 5
-        sun.shadowFar = 480
         let sunNode = SCNNode()
         sunNode.light = sun
         sunNode.eulerAngles = SCNVector3(-0.95, -0.55, -0.22)
