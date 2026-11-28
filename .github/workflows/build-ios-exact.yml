@@ -75,8 +75,8 @@ jobs:
           xcrun simctl boot "$SIMULATOR_ID" || true
           xcrun simctl bootstatus "$SIMULATOR_ID" -b
           xcrun simctl install "$SIMULATOR_ID" "$RUNNER_TEMP/isleflight-exact-sim/Build/Products/Release-iphonesimulator/IsleflightExact.app"
-          xcrun simctl launch "$SIMULATOR_ID" com.ethan809.isleflight.exact
-          sleep 12
+          xcrun simctl launch "$SIMULATOR_ID" com.ethan809.isleflight.exact --smoke-web
+          sleep 35
           xcrun simctl io "$SIMULATOR_ID" screenshot "$GITHUB_WORKSPACE/Isleflight-exact-iPhone-preview.png"
       - name: Upload iPhone screenshot
         if: always()

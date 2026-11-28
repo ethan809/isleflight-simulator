@@ -55,6 +55,37 @@ struct FlightWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
+        if ProcessInfo.processInfo.arguments.contains("--smoke-web") {
+            let diagnostics = #"""
+            (() => {
+              const failures = [];
+              window.addEventListener('error', event => failures.push(
+                String(event.message) + ' ' + String(event.filename) + ':' + String(event.lineno)));
+              window.addEventListener('unhandledrejection', event => failures.push(
+                'PROMISE ' + String(event.reason)));
+              const show = () => {
+                if (!document.body) return;
+                let panel = document.getElementById('iphoneDiagnostics');
+                if (!panel) {
+                  panel = document.createElement('pre'); panel.id = 'iphoneDiagnostics';
+                  panel.style.cssText = 'position:fixed;z-index:999999;left:8px;top:8px;' +
+                    'max-width:92vw;white-space:pre-wrap;font:11px monospace;color:#fff;' +
+                    'background:#0c1829ed;padding:8px;pointer-events:none';
+                  document.body.appendChild(panel);
+                }
+                panel.textContent = 'READY ' + document.readyState + '\n' +
+                  'FRAME ' + typeof frame + '\n' +
+                  'HUD ' + (document.getElementById('gsVal')?.textContent ?? '?') + '\n' +
+                  'MOBILE ' + !!document.getElementById('iphoneFlightControls') + '\n' +
+                  failures.slice(0, 3).join('\n');
+              };
+              document.addEventListener('DOMContentLoaded', show);
+              setInterval(show, 1500);
+            })();
+            """#
+            config.userContentController.addUserScript(WKUserScript(source: diagnostics,
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         if let scriptURL = Bundle.main.url(forResource: "mobile-controls", withExtension: "js"),
            let source = try? String(contentsOf: scriptURL, encoding: .utf8) {
             config.userContentController.addUserScript(WKUserScript(source: source,
@@ -77,6 +108,19 @@ struct FlightWebView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator: NSObject, WKNavigationDelegate {
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            if ProcessInfo.processInfo.arguments.contains("--smoke-web") {
+                webView.evaluateJavaScript("document.readyState + ' game=' + typeof frame") { result, error in
+                    NSLog("ISLEFLIGHT WEB READY %@ %@", String(describing: result), String(describing: error))
+                }
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) {
+            NSLog("ISLEFLIGHT WEB FAILED %@", error.localizedDescription)
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url else { decisionHandler(.cancel); return }
