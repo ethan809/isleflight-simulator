@@ -78,8 +78,23 @@ jobs:
           xcrun simctl bootstatus "$SIMULATOR_ID" -b
           xcrun simctl install "$SIMULATOR_ID" "$RUNNER_TEMP/isleflight-exact-sim/Build/Products/Release-iphonesimulator/IsleflightExact.app"
           xcrun simctl launch "$SIMULATOR_ID" com.ethan809.isleflight.exact --smoke-web
+          # The Simulator and Mac share loopback. Verify the complete 6 MB
+          # page transfers over HTTP, not merely that the app compiled.
+          HTTP_OK=0
+          for attempt in {1..8}; do
+            if curl --fail --silent --show-error --max-time 15 \\
+                'http://127.0.0.1:37377/index.html' \\
+                -o "$RUNNER_TEMP/isleflight-served.html" && \\
+                cmp -s ios-exact/Game/index.html "$RUNNER_TEMP/isleflight-served.html"; then
+              HTTP_OK=1
+              break
+            fi
+            sleep 1
+          done
+          echo "Full offline HTTP response verified: $HTTP_OK"
           sleep 35
           xcrun simctl io "$SIMULATOR_ID" screenshot "$GITHUB_WORKSPACE/Isleflight-exact-iPhone-preview.png"
+          test "$HTTP_OK" -eq 1
       - name: Upload iPhone screenshot
         if: always()
         uses: actions/upload-artifact@v4
