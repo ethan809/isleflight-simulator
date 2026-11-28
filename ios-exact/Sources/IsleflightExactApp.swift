@@ -81,6 +81,13 @@ struct FlightWebView: UIViewRepresentable {
               };
               document.addEventListener('DOMContentLoaded', show);
               setInterval(show, 1500);
+              // Exercise the actual renderer during CI, not only the menu.
+              const startFlight = () => {
+                const start = document.getElementById('menuSingle');
+                if (start) start.click();
+                else setTimeout(startFlight, 500);
+              };
+              window.addEventListener('load', () => setTimeout(startFlight, 1500));
             })();
             """#
             config.userContentController.addUserScript(WKUserScript(source: diagnostics,
