@@ -21,8 +21,11 @@ final class LocalGameServer: ObservableObject {
             let parameters = NWParameters.tcp
             // Keep the origin stable across app launches so the WebView can
             // retain graphics quality and Mobile Mode settings in storage.
+            // Binding a requiredLocalEndpoint to this same port conflicts with
+            // NWListener(using:on:) on iOS and throws POSIX EINVAL (22).
+            // Restrict connections to this device without the duplicate bind.
+            parameters.acceptLocalOnly = true
             let stablePort = NWEndpoint.Port(rawValue: 37377)!
-            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: stablePort)
             let listener = try NWListener(using: parameters, on: stablePort)
             self.listener = listener
             listener.newConnectionHandler = { [weak self] connection in
