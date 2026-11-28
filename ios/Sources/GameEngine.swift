@@ -63,7 +63,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private var carSpeed: Float = 0
     private var carSteering: Float = 0
     private var carPosition = SCNVector3Zero
-    private var planePosition = SCNVector3(0, 125, 0)
+    private var planePosition = SCNVector3(0, 163, 0)
     private var roadCheckTime: Float = 0
     private var onRoad = true
 
@@ -256,7 +256,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
             throttle = 0.62
             airspeed = 67
             verticalSpeed = 0
-            planePosition = SCNVector3(0, 125, 0)
+            planePosition = SCNVector3(0, HighlandTerrain.shared.height(x: 0, z: 0) + 125, 0)
             aircraft.position = planePosition
             aircraft.eulerAngles = SCNVector3(0, heading, 0)
             aircraft.isHidden = false
@@ -268,7 +268,9 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
             carSteering = 0
             roadCheckTime = 0
             onRoad = true
-            carPosition = SCNVector3(spawn.x, 0.16, spawn.z)
+            carPosition = SCNVector3(spawn.x,
+                                     HighlandTerrain.shared.height(x: spawn.x, z: spawn.z) + 0.16,
+                                     spawn.z)
             car.position = carPosition
             car.eulerAngles = SCNVector3(0, heading, 0)
             car.isHidden = false
@@ -314,8 +316,9 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         planePosition.y += verticalSpeed * dt
 
         // Landing and low-speed ground movement without tunnelling below land.
-        if planePosition.y < 3.5 {
-            planePosition.y = 3.5
+        let ground = HighlandTerrain.shared.height(x: planePosition.x, z: planePosition.z)
+        if planePosition.y < ground + 3.5 {
+            planePosition.y = ground + 3.5
             verticalSpeed = max(0, verticalSpeed) * 0.20
             airspeed *= max(0.4, 1 - dt * 0.11)
         }
@@ -369,7 +372,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
 
         carPosition.x -= sin(heading) * carSpeed * dt
         carPosition.z -= cos(heading) * carSpeed * dt
-        carPosition.y = 0.16
+        carPosition.y = HighlandTerrain.shared.height(x: carPosition.x, z: carPosition.z) + 0.16
         car.position = carPosition
         let bodyRoll = -carSteering * min(0.10, abs(carSpeed) * 0.003)
         car.eulerAngles = SCNVector3(0, heading, bodyRoll)

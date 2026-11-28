@@ -8,8 +8,12 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
 
 - Landscape-oriented main menu: **Fly** or **Drive**.
 - Real-time native 3D rendered world around Wick, Scotland.
+- Original Mapzen Highland elevation raster and coastline, with terrain
+  relief, coastal water, daylight sky and airport plateau blending.
 - 921 map-derived Wick-area Scottish road centerlines converted from the
   existing Isleflight road dataset, with road class widths and lane markings.
+- 2,422 mapped local building footprints from the original game with coloured
+  walls, pitched roofs and individual windows rather than random white boxes.
 - Car simulation with smoothed, speed-sensitive steering, acceleration,
   braking/reverse, road grip and off-road friction.
 - Flight simulation with throttle, pitch, roll/banked turns, lift, drag,
@@ -22,8 +26,8 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
   MultipeerConnectivity and see each other moving in the game. Both devices
   must be nearby, with Bluetooth/Wi-Fi enabled and Local Network access
   allowed. This isn't an internet matchmaking service.
-- Imported native OBJ airplane and car meshes, converted from the repository's
-  existing 3D assets. Built-in geometry fallback is included.
+- Detailed FlightGear 737 airframe with native textured materials, and the
+  original supercar's native mesh. Built-in geometry fallback is included.
 
 **Not yet ported:** worldwide scenery, all aircraft/car choices, internet peer-to-peer
 multiplayer, and the full browser game's features. This is an honest first
@@ -70,11 +74,15 @@ steps aren't needed to build the checked-in iOS project.
 
 ## Attribution
 
-- Aircraft mesh (`B737_nologo.glb` → `plane.obj`): **AMV Lab**, CC BY 4.0,
-  https://github.com/amvlab/aircraft-models.
+- Aircraft mesh (`B737.flightgear.glb` → `plane.obj`): **FlightGear
+  FGMEMBERS/737-800 contributors**, GPL-2.0,
+  https://github.com/FGMEMBERS/737-800. The original `.glb` and contributing
+  AC3D meshes are already checked in under `assets/`; the GPL text is in
+  `assets/LICENSE-GPL-2.0.txt`.
 - Supercar mesh (`mid-engine-supercar.glb` → `car.obj`): **tevy**, CC0 1.0,
   https://tevy.dev/models/supercar.
 - Road data: sourced from the existing Isleflight `realHighlandRoads` dataset
-  (see the root repository for data credits).
+  and mapped footprints (© OpenStreetMap contributors). Highland heights are
+  from the original Mapzen elevation dataset and Natural Earth coastline.
 
 See also [`assets/THIRD-PARTY-MODELS.txt`](../assets/THIRD-PARTY-MODELS.txt).

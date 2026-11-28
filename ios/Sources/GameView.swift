@@ -61,6 +61,14 @@ struct GameView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onAppear {
+            // Allows an automated native iPhone Simulator screenshot to test
+            // the actual 3D scene with the HUD rather than the startup menu.
+            if ProcessInfo.processInfo.arguments.contains("--smoke-flight") {
+                engine.start(.flight)
+                showingMenu = false
+            }
+        }
     }
 
     private var hud: some View {

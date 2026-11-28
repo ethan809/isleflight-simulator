@@ -39,14 +39,14 @@ struct NativeWorld {
 enum WorldBuilder {
     static func make() -> NativeWorld {
         let scene = SCNScene()
-        scene.background.contents = UIColor(red: 0.55, green: 0.76, blue: 0.94, alpha: 1)
-        scene.fogColor = UIColor(red: 0.65, green: 0.77, blue: 0.86, alpha: 1)
-        scene.fogStartDistance = 4200
-        scene.fogEndDistance = 9200
+        scene.background.contents = HighlandTerrain.skyGradient()
+        scene.fogColor = UIColor(red: 0.69, green: 0.79, blue: 0.81, alpha: 1)
+        scene.fogStartDistance = 7000
+        scene.fogEndDistance = 18000
 
         let ambient = SCNLight()
         ambient.type = .ambient
-        ambient.intensity = 650
+        ambient.intensity = 550
         ambient.color = UIColor(red: 0.77, green: 0.85, blue: 1, alpha: 1)
         let ambientNode = SCNNode()
         ambientNode.light = ambient
@@ -54,7 +54,7 @@ enum WorldBuilder {
 
         let sun = SCNLight()
         sun.type = .directional
-        sun.intensity = 1100
+        sun.intensity = 1250
         sun.castsShadow = true
         sun.shadowMapSize = CGSize(width: 1024, height: 1024)
         sun.shadowRadius = 5
@@ -63,12 +63,8 @@ enum WorldBuilder {
         sunNode.eulerAngles = SCNVector3(-0.95, -0.55, -0.22)
         scene.rootNode.addChildNode(sunNode)
 
-        let terrain = SCNPlane(width: 22000, height: 22000)
-        terrain.firstMaterial = material(UIColor(red: 0.30, green: 0.41, blue: 0.28, alpha: 1), roughness: 1)
-        let ground = SCNNode(geometry: terrain)
-        ground.eulerAngles.x = -.pi / 2
-        ground.position.y = -0.16
-        scene.rootNode.addChildNode(ground)
+        scene.rootNode.addChildNode(HighlandTerrain.shared.makeGround())
+        scene.rootNode.addChildNode(HighlandTerrain.shared.makeWater())
 
         let detailGroup = SCNNode()
         detailGroup.name = "World detail"
@@ -99,7 +95,8 @@ enum WorldBuilder {
         }
 
         addAirport(to: scene)
-        addScenery(roads: roads, to: detailGroup)
+        MappedBuildings.populate(scene: scene, detailGroup: detailGroup)
+        addTrees(roads: roads, to: detailGroup)
 
         return NativeWorld(scene: scene, roads: roads,
                            carSpawn: findRoadSpawn(roads: roads), details: detailGroup)
@@ -147,8 +144,14 @@ enum WorldBuilder {
                 let half = (road.width + extraWidth) * 0.5
                 let nx = -dz / length * half
                 let nz = dx / length * half
-                vertices.append(SCNVector3(p[0] + nx, y, p[1] + nz))
-                vertices.append(SCNVector3(p[0] - nx, y, p[1] - nz))
+                let leftX = p[0] + nx, leftZ = p[1] + nz
+                let rightX = p[0] - nx, rightZ = p[1] - nz
+                vertices.append(SCNVector3(leftX,
+                                            HighlandTerrain.shared.height(x: leftX, z: leftZ) + y + 0.15,
+                                            leftZ))
+                vertices.append(SCNVector3(rightX,
+                                            HighlandTerrain.shared.height(x: rightX, z: rightZ) + y + 0.15,
+                                            rightZ))
                 if i > 0 {
                     let n = base + Int32(i * 2)
                     indices += [n - 2, n - 1, n, n, n - 1, n + 1]
@@ -184,10 +187,12 @@ enum WorldBuilder {
                     let bx = a[0] + ux * end
                     let bz = a[1] + uz * end
                     let index = Int32(vertices.count)
-                    vertices += [SCNVector3(ax + nx, 0.085, az + nz),
-                                 SCNVector3(ax - nx, 0.085, az - nz),
-                                 SCNVector3(bx + nx, 0.085, bz + nz),
-                                 SCNVector3(bx - nx, 0.085, bz - nz)]
+                    let points: [(Float, Float)] = [(ax + nx, az + nz), (ax - nx, az - nz),
+                                                    (bx + nx, bz + nz), (bx - nx, bz - nz)]
+                    vertices += points.map { point in
+                        let px = point.0, pz = point.1
+                        return SCNVector3(px, HighlandTerrain.shared.height(x: px, z: pz) + 0.25, pz)
+                    }
                     indices += [index, index + 1, index + 2,
                                 index + 2, index + 1, index + 3]
                     offset += spacing
@@ -205,7 +210,7 @@ enum WorldBuilder {
         let runway = SCNBox(width: 48, height: 0.09, length: 1540, chamferRadius: 0)
         runway.firstMaterial = material(UIColor(red: 0.14, green: 0.15, blue: 0.16, alpha: 1))
         let runwayNode = SCNNode(geometry: runway)
-        runwayNode.position = SCNVector3(0, 0.018, 0)
+        runwayNode.position = SCNVector3(0, HighlandTerrain.shared.height(x: 0, z: 0) + 0.12, 0)
         runwayNode.eulerAngles.y = -0.61
         scene.rootNode.addChildNode(runwayNode)
 
@@ -220,14 +225,47 @@ enum WorldBuilder {
         let apron = SCNBox(width: 210, height: 0.06, length: 115, chamferRadius: 0)
         apron.firstMaterial = material(UIColor(red: 0.35, green: 0.37, blue: 0.37, alpha: 1))
         let apronNode = SCNNode(geometry: apron)
-        apronNode.position = SCNVector3(180, 0.045, 110)
+        apronNode.position = SCNVector3(180, HighlandTerrain.shared.height(x: 180, z: 110) + 0.10, 110)
         scene.rootNode.addChildNode(apronNode)
 
         let terminal = SCNBox(width: 82, height: 11, length: 27, chamferRadius: 0.3)
         terminal.firstMaterial = material(UIColor(red: 0.63, green: 0.67, blue: 0.68, alpha: 1))
         let building = SCNNode(geometry: terminal)
-        building.position = SCNVector3(215, 5.5, 182)
+        building.position = SCNVector3(215, HighlandTerrain.shared.height(x: 215, z: 182) + 5.6, 182)
         scene.rootNode.addChildNode(building)
+    }
+
+    private static func addTrees(roads: [Road], to parent: SCNNode) {
+        let branches = material(UIColor(red: 0.13, green: 0.26, blue: 0.16, alpha: 1))
+        let trunks = material(UIColor(red: 0.25, green: 0.18, blue: 0.13, alpha: 1))
+        let crown = SCNCone(topRadius: 0, bottomRadius: 2.1, height: 8.5)
+        crown.firstMaterial = branches
+        let trunk = SCNCylinder(radius: 0.29, height: 3.2)
+        trunk.firstMaterial = trunks
+        var seed: UInt32 = 0x74a2b5de
+        func random() -> Float {
+            seed = 1664525 &* seed &+ 1013904223
+            return Float(seed) / Float(UInt32.max)
+        }
+        var added = 0
+        for _ in 0..<950 {
+            if added >= 220 { break }
+            let x = (random() - 0.5) * 17_000
+            let z = (random() - 0.5) * 17_000
+            let y = HighlandTerrain.shared.height(x: x, z: z)
+            if y < 3 || y > 160 || hypot(x, z) < 1200 { continue }
+            if distanceToRoad(x: x, z: z, roads: roads) < 13 { continue }
+            let tree = SCNNode(geometry: crown)
+            let height = 0.7 + random() * 0.8
+            tree.scale = SCNVector3(height, height, height)
+            tree.position = SCNVector3(x, y + 5.0 * height, z)
+            parent.addChildNode(tree)
+            let stem = SCNNode(geometry: trunk)
+            stem.scale = SCNVector3(1, height, 1)
+            stem.position = SCNVector3(x, y + 1.6 * height, z)
+            parent.addChildNode(stem)
+            added += 1
+        }
     }
 
     private static func addScenery(roads: [Road], to parent: SCNNode) {

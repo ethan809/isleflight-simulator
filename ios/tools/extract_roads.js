@@ -25,3 +25,29 @@ const output = { origin, roads };
 fs.mkdirSync('ios/Resources', { recursive: true });
 fs.writeFileSync('ios/Resources/wick-roads.json', JSON.stringify(output));
 console.log(`Exported ${roads.length} Wick-area road centerlines (${fs.statSync('ios/Resources/wick-roads.json').size} bytes)`);
+
+const buildingMarker = 'const realBuildingFootprints=';
+const buildingStart = input.indexOf(buildingMarker) + buildingMarker.length;
+const footprints = JSON.parse(input.slice(buildingStart, input.indexOf(';', buildingStart)));
+const buildings = footprints.filter((building) => {
+  const dx = building[0] - origin[0], dz = building[1] - origin[1];
+  return Math.hypot(dx, dz) < radius && !(Math.abs(dx) < 690 && Math.abs(dz - 180) < 1700);
+}).map((building) => ({
+  h: building[2], kind: building[3],
+  points: Array.from({ length: (building.length - 4) / 2 }, (_, i) => [
+    Math.round((building[0] + building[4 + i * 2] - origin[0]) * 10) / 10,
+    Math.round((building[1] + building[5 + i * 2] - origin[1]) * 10) / 10
+  ])
+}));
+fs.writeFileSync('ios/Resources/wick-buildings.json', JSON.stringify({ buildings }));
+console.log(`Exported ${buildings.length} real building footprints (${fs.statSync('ios/Resources/wick-buildings.json').size} bytes)`);
+
+const demMarker = 'const highlandRaster=';
+const rasterStart = input.indexOf(demMarker);
+if (rasterStart < 0) throw new Error('Highland DEM not found');
+const encodedStart = input.indexOf("data:'", rasterStart) + 6;
+const encodedEnd = input.indexOf("'", encodedStart);
+const dem = Buffer.from(input.slice(encodedStart, encodedEnd), 'base64');
+if (dem.length !== 310 * 379 * 2) throw new Error(`Unexpected DEM size: ${dem.length}`);
+fs.writeFileSync('ios/Resources/highland-dem.bin', dem);
+console.log(`Exported original Mapzen/Natural Earth Highland elevation raster (${dem.length} bytes)`);
