@@ -471,8 +471,26 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         // each steering direction. Off-road tyres recover more slowly.
         let wantedSlip = -carSteering * carSpeed * (onRoad ? 0.018 : 0.060)
         carLateralSlip += (wantedSlip - carLateralSlip) * min(1, dt * (onRoad ? 3.8 : 1.0))
-        carPosition.x += (-sin(heading) * carSpeed + cos(heading) * carLateralSlip) * dt
-        carPosition.z += (-cos(heading) * carSpeed - sin(heading) * carLateralSlip) * dt
+        let stepX = (-sin(heading) * carSpeed + cos(heading) * carLateralSlip) * dt
+        let stepZ = (-cos(heading) * carSpeed - sin(heading) * carLateralSlip) * dt
+        let proposedX = carPosition.x + stepX
+        let proposedZ = carPosition.z + stepZ
+
+        if !world.buildings.blocksCar(x: proposedX, z: proposedZ, yaw: heading) {
+            carPosition.x = proposedX
+            carPosition.z = proposedZ
+        } else {
+            // Let the tyres slide alongside a wall, but never drive through
+            // houses. A direct impact quickly loses momentum.
+            let canSlideX = !world.buildings.blocksCar(x: proposedX, z: carPosition.z,
+                                                        yaw: heading)
+            let canSlideZ = !world.buildings.blocksCar(x: carPosition.x, z: proposedZ,
+                                                        yaw: heading)
+            if canSlideX { carPosition.x = proposedX }
+            if canSlideZ { carPosition.z = proposedZ }
+            carSpeed *= (canSlideX || canSlideZ) ? 0.7 : 0.14
+            carLateralSlip *= 0.25
+        }
 
         // A damped suspension follows the real elevation surface without the
         // abrupt vertical jumps that appeared when driving over road slopes.

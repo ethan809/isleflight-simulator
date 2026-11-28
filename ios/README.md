@@ -15,7 +15,8 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
 - 2,422 mapped local building footprints from the original game with coloured
   walls, pitched roofs and individual windows rather than random white boxes.
 - Car simulation with smoothed, speed-sensitive steering, acceleration,
-  braking/reverse, road grip and off-road friction.
+  braking/reverse, road grip, off-road friction, soft suspension and
+  building collision/slide handling (indexed actual building footprints).
 - Flight simulation with throttle, pitch, roll/banked turns, lift, drag,
   climbing, descent and stall behaviour.
 - Aircraft selection: FlightGear Boeing 737-800, Airbus A320, Concorde, and

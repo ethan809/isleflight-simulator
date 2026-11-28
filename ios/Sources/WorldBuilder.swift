@@ -34,6 +34,7 @@ struct NativeWorld {
     let roads: [Road]
     let carSpawn: RoadSpawn
     let details: SCNNode
+    let buildings: BuildingCollisions
 }
 
 enum WorldBuilder {
@@ -99,7 +100,8 @@ enum WorldBuilder {
         addTrees(roads: roads, to: detailGroup)
 
         return NativeWorld(scene: scene, roads: roads,
-                           carSpawn: findRoadSpawn(roads: roads), details: detailGroup)
+                           carSpawn: findRoadSpawn(roads: roads), details: detailGroup,
+                           buildings: BuildingCollisions())
     }
 
     private static func loadRoads() -> RoadDocument? {
