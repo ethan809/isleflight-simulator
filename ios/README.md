@@ -17,11 +17,17 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
 - Car simulation with smoothed, speed-sensitive steering, acceleration,
   braking/reverse, road grip, off-road friction, soft suspension and
   building collision/slide handling (indexed actual building footprints).
-- Flight simulation with throttle, pitch, roll/banked turns, lift, drag,
-  climbing, descent and stall behaviour.
-- Aircraft selection: FlightGear Boeing 737-800, Airbus A320, Concorde, and
-  F-16; car selection: supercar, family sedan, hatchback, and SUV.
-- Multi-touch controls, speed/altitude HUD and three camera angles.
+- Flight simulation using the original browser flight profile numbers and
+  matched stall, lift, drag, engine spool, bank, rudder, gear/flap, spring
+  suspension and crash-severity formulas. Native displays report structural
+  damage, overspeed, stall, water impacts, belly landings and ground crashes.
+- All **14 aircraft choices from the browser** using the same licensed 3D
+  aircraft assets, converted to SceneKit: Boeing 737, A320neo, A321neo,
+  747-400, ATR 72-600, F-16, F/A-18, 787-9, A350-900, A380-800, E190,
+  A220-300, Concorde and Dash 8 Q400. Car choices: supercar, family sedan,
+  hatchback, and SUV.
+- Multi-touch yoke, left/right rudder pedals, throttle, wheel brakes, flaps,
+  landing gear, speed/altitude/airframe warnings and three camera angles.
 - Low / Medium / High graphics quality selection (Low hides detail meshes,
   reduces render frame rate and disables antialiasing).
 - **Nearby peer-to-peer multiplayer:** one iPhone taps Host, another taps
@@ -33,9 +39,14 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
   including model-axis corrections so aircraft face the flight direction.
   Built-in mesh fallbacks are included.
 
-**Not yet ported:** worldwide scenery, all aircraft/car choices, internet peer-to-peer
-multiplayer, and the full browser game's features. This is an honest first
-native playable version, not a webpage in an app shell.
+**Still different from the browser:** The native scenery currently covers
+the Wick area only, not the full original map regions (Highlands, England,
+USA and islands). The browser's full 3D cockpit, aircraft-livery menu,
+on-foot exploration, AI traffic, visual mesh crumpling/debris, advanced
+weather, keyboard/gamepad input and full flight-plan UI have not all been
+ported. Wind, building/terrain detail and some landing edge cases are not
+yet exact. This is a native port **in progress**, not a pixel-identical
+replacement and not a webpage in an app shell.
 
 ## Download an iPhone build
 
@@ -68,6 +79,7 @@ Apple Developer enrolment, certificates, and review.
 
 ```bash
 node ios/tools/extract_roads.js
+node ios/tools/extract_flight_profiles.js
 node ios/tools/remove_unsupported_textures.js
 blender -b --python ios/tools/convert_models.py
 ```
