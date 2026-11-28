@@ -308,9 +308,12 @@ enum WorldBuilder {
 
     private static func findRoadSpawn(roads: [Road]) -> RoadSpawn {
         var best: (distance: Float, spawn: RoadSpawn)?
-        let targetX: Float = 0
-        let targetZ: Float = -1850
-        for road in roads where road.kind < 5 {
+        // Start on the actual main approach to Wick, where the camera, vehicle
+        // and first stretch of road have open space. A town-centre start put
+        // the camera inside nearby OSM buildings, obscuring the whole screen.
+        let targetX: Float = -125
+        let targetZ: Float = -1277
+        for road in roads where road.kind <= 1 {
             for (a, b) in zip(road.points, road.points.dropFirst()) {
                 let dx = b[0] - a[0]
                 let dz = b[1] - a[1]
@@ -321,11 +324,14 @@ enum WorldBuilder {
                 let z = a[1] + t * dz
                 let distance = hypot(x - targetX, z - targetZ)
                 if distance < (best?.distance ?? .greatestFiniteMagnitude) {
-                    best = (distance, RoadSpawn(x: x, z: z, yaw: atan2(-dx, -dz)))
+                    var yaw = atan2(-dx, -dz)
+                    // Point toward Wick town (south) when the road allows it.
+                    if cos(yaw) < 0 { yaw += .pi }
+                    best = (distance, RoadSpawn(x: x, z: z, yaw: yaw))
                 }
             }
         }
-        return best?.spawn ?? RoadSpawn(x: 0, z: -1850, yaw: 0)
+        return best?.spawn ?? RoadSpawn(x: -125, z: -1277, yaw: 0)
     }
 
     static func distanceToRoad(x: Float, z: Float, roads: [Road]) -> Float {

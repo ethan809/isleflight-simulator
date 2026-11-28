@@ -31,10 +31,12 @@ enum AircraftChoice: String, CaseIterable, Identifiable {
     }
     var modelYaw: Float {
         switch self {
-        case .boeing737: return .pi / 2
-        case .airbusA320: return -.pi / 2
-        case .concorde: return .pi / 2
-        case .f16: return 0
+        // The model sources are oriented differently. Keep each nose pointed
+        // along the physics direction (-Z) so the chase view sees the tail.
+        case .boeing737: return -.pi / 2
+        case .airbusA320: return .pi / 2
+        case .concorde: return -.pi / 2
+        case .f16: return .pi
         }
     }
     var startSpeed: Float {
@@ -46,7 +48,7 @@ enum AircraftChoice: String, CaseIterable, Identifiable {
     }
     var chaseDistance: Float {
         switch self {
-        case .boeing737, .airbusA320: return 69
+        case .boeing737, .airbusA320: return 59
         case .concorde: return 95
         case .f16: return 37
         }
@@ -142,8 +144,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let built = WorldBuilder.make()
         world = built
         scene = built.scene
-        aircraft = Self.loadVehicle("plane", fallback: Self.fallbackPlane(), modelYaw: .pi / 2)
-        car = Self.loadVehicle("car", fallback: Self.fallbackCar())
+        aircraft = Self.loadVehicle("plane", fallback: Self.fallbackPlane(), modelYaw: -.pi / 2)
+        car = Self.loadVehicle("car", fallback: Self.fallbackCar(), modelYaw: .pi)
         super.init()
 
         scene.rootNode.addChildNode(aircraft)
@@ -261,7 +263,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         if let carChange, carChange != activeCar {
             activeCar = carChange
             car.removeFromParentNode()
-            car = Self.loadVehicle(carChange.asset, fallback: Self.fallbackCar())
+            car = Self.loadVehicle(carChange.asset, fallback: Self.fallbackCar(), modelYaw: .pi)
             scene.rootNode.addChildNode(car)
         }
         if let modeChange { reset(to: modeChange) }
