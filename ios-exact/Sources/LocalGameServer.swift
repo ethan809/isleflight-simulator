@@ -49,12 +49,29 @@ final class LocalGameServer: ObservableObject {
         }
     }
 
-    private func receiveRequest(_ connection: NWConnection) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 32 * 1024) { [weak self] data, _, _, failure in
-            guard let self, failure == nil, let data,
-                  let request = String(data: data, encoding: .utf8),
-                  let firstLine = request.components(separatedBy: "\r\n").first else {
+    private func receiveRequest(_ connection: NWConnection, pending: Data = Data()) {
+        // TCP is a byte stream: WebKit can send the request line and headers
+        // in separate receives. Also drain the *entire* header before replying;
+        // closing a socket with unread request bytes can produce a TCP reset.
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8 * 1024) { [weak self] data, _, isComplete, failure in
+            guard let self, failure == nil else {
                 connection.cancel()
+                return
+            }
+            var requestBytes = pending
+            if let data { requestBytes.append(data) }
+            guard requestBytes.count <= 32 * 1024 else {
+                self.respond(connection, status: "431 Request Header Fields Too Large", body: Data())
+                return
+            }
+            guard let endOfHeaders = requestBytes.range(of: Data("\r\n\r\n".utf8))?.upperBound else {
+                if isComplete { connection.cancel() }
+                else { self.receiveRequest(connection, pending: requestBytes) }
+                return
+            }
+            guard let request = String(data: requestBytes.subdata(in: 0..<endOfHeaders), encoding: .utf8),
+                  let firstLine = request.components(separatedBy: "\r\n").first else {
+                self.respond(connection, status: "400 Bad Request", body: Data())
                 return
             }
             let fields = firstLine.split(separator: " ")
