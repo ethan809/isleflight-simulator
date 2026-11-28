@@ -23,12 +23,14 @@ struct ExactFlightView: View {
     @State private var loadingSlowly = false
     @State private var loadingError: String?
     @State private var retryNumber = 0
+    @State private var safeMode = UserDefaults.standard.bool(forKey: "isleflightSafeMode")
 
     var body: some View {
         ZStack {
             Color(red: 0.05, green: 0.14, blue: 0.20).ignoresSafeArea()
             if let port = server.port {
-                FlightWebView(port: port, gameReady: $gameReady, loadingError: $loadingError)
+                FlightWebView(port: port, gameReady: $gameReady, loadingError: $loadingError,
+                              safeMode: $safeMode, retryNumber: $retryNumber)
                     .id(retryNumber)
                     .ignoresSafeArea()
                 if !gameReady {
@@ -39,6 +41,11 @@ struct ExactFlightView: View {
                             .foregroundStyle(.cyan)
                         Text("ISLEFLIGHT")
                             .font(.system(size: 28, weight: .bold, design: .rounded))
+                        if safeMode {
+                            Text("Reduced-memory scenery enabled")
+                                .font(.footnote)
+                                .foregroundStyle(.cyan)
+                        }
                         if let loadingError {
                             Text(loadingError)
                                 .font(.footnote)
@@ -56,9 +63,9 @@ struct ExactFlightView: View {
                             Button("Reload game") {
                                 gameReady = false
                                 loadingSlowly = false
+                                if loadingError != nil { safeMode = true }
                                 loadingError = nil
                                 retryNumber += 1
-                                warnIfSlow(retryNumber)
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(.cyan)
@@ -90,6 +97,10 @@ struct ExactFlightView: View {
         .onChange(of: server.port) { _, port in
             if port != nil { warnIfSlow(retryNumber) }
         }
+        .onChange(of: retryNumber) { _, attempt in
+            loadingSlowly = false
+            warnIfSlow(attempt)
+        }
     }
 
     private func warnIfSlow(_ attempt: Int) {
@@ -103,6 +114,8 @@ struct FlightWebView: UIViewRepresentable {
     let port: UInt16
     @Binding var gameReady: Bool
     @Binding var loadingError: String?
+    @Binding var safeMode: Bool
+    @Binding var retryNumber: Int
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -113,6 +126,14 @@ struct FlightWebView: UIViewRepresentable {
         // This does not alter the game's own 3D camera or render scaling.
         let fixedViewport = #"""
         (() => {
+          window.isleflightIOSApp = true;
+          // Low graphics is the safe first launch on physical iPhones. The
+          // player can still select another quality in the original menu.
+          try {
+            if (!localStorage.getItem('isleflight-graphics')) {
+              localStorage.setItem('isleflight-graphics', 'low');
+            }
+          } catch (_) {}
           const lockViewport = () => {
             let viewport = document.querySelector('meta[name="viewport"]');
             if (!viewport) {
@@ -215,7 +236,8 @@ struct FlightWebView: UIViewRepresentable {
         view.allowsBackForwardNavigationGestures = false
         view.pageZoom = 1
         if #available(iOS 16.4, *) { view.isInspectable = true }
-        view.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/index.html")!))
+        let page = safeMode ? "index.html?safe=1" : "index.html"
+        view.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/\(page)")!))
         return view
     }
 
@@ -264,7 +286,14 @@ struct FlightWebView: UIViewRepresentable {
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             DispatchQueue.main.async {
                 self.parent.gameReady = false
-                self.parent.loadingError = "The game renderer stopped. Reload to try again."
+                if !self.parent.safeMode {
+                    self.parent.safeMode = true
+                    UserDefaults.standard.set(true, forKey: "isleflightSafeMode")
+                    self.parent.loadingError = nil
+                    self.parent.retryNumber += 1
+                } else {
+                    self.parent.loadingError = "The game renderer stopped again in reduced-memory mode."
+                }
             }
         }
 

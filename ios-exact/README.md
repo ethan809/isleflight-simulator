@@ -12,6 +12,20 @@ launch. It is a genuine installable iOS app, but its game engine is web-based
 by design so the website and app remain visually and mechanically identical
 at the source-code level.
 
+**Physical-iPhone memory fix:** `prepare-game.mjs` starts with the original
+website source and builds an iOS-specific copy. It retains all maps, runway
+locations, aircraft model files, menus, physics and crash behaviour, but
+generates substantially fewer detailed OSM house meshes at startup, uses one
+WebGL renderer rather than both WebGL and WebGPU, and loads the chosen real
+3D aircraft when needed. Some streets have fewer houses than the desktop
+site; this is a deliberate memory-saving tradeoff to avoid a WebKit renderer
+crash. The desktop website is untouched. The iPhone defaults to Low graphics
+on first launch, and you can change quality in the menu.
+If WebKit actually terminates its rendering process, the app automatically
+retries once with even lighter OSM scenery. That recovery mode is remembered
+for later launches; if it still fails, the app keeps the Reload button visible
+instead of endlessly restarting.
+
 The WebView is full-screen and landscape-only. It uses a fixed 1× page zoom
 and a device-width viewport, with browser pinch/page zoom switched off so
 double-tapping the screen cannot magnify the page like a normal mobile site.
@@ -29,6 +43,8 @@ The local server streams the multi-megabyte game page in 64 KB chunks instead
 of sending it all at once. The app keeps a native loading screen visible until
 the game's actual menu loads. If loading takes over 20 seconds or WebKit
 reports a failure, it offers **Reload game** instead of remaining blue.
+The local origin uses a stable port so game settings persist between launches.
+The new Home Screen icon is a cyan aircraft over a dark coastal horizon.
 
 ### Optional iOS memory capability
 

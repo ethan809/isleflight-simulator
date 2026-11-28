@@ -18,12 +18,11 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Bundle the exact original site and models
+      - name: Prepare the original game for iPhone memory limits
         run: |
-          mkdir -p ios-exact/Game
-          cp index.html ios-exact/Game/index.html
+          node ios-exact/prepare-game.mjs
           cp -R assets ios-exact/Game/assets
-          cmp index.html ios-exact/Game/index.html
+          grep -q 'ISLEFLIGHT_IOS_MEMORY_SAVER' ios-exact/Game/index.html
           test -f ios-exact/Game/assets/B737.flightgear.glb
           test -f ios-exact/Game/assets/england-osm.js
           test -f ios-exact/Game/assets/mobile-controls.js
@@ -48,7 +47,8 @@ jobs:
           test -f "$APP/Game/index.html"
           test -f "$APP/Game/assets/B737.flightgear.glb"
           test -f "$APP/Game/assets/mobile-controls.js"
-          cmp index.html "$APP/Game/index.html"
+          test -f "$APP/Assets.car"
+          cmp ios-exact/Game/index.html "$APP/Game/index.html"
       - name: Package unsigned IPA
         run: |
           mkdir -p "$RUNNER_TEMP/exact-ipa/Payload"

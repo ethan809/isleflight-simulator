@@ -19,8 +19,11 @@ final class LocalGameServer: ObservableObject {
         }
         do {
             let parameters = NWParameters.tcp
-            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-            let listener = try NWListener(using: parameters, on: .any)
+            // Keep the origin stable across app launches so the WebView can
+            // retain graphics quality and Mobile Mode settings in storage.
+            let stablePort = NWEndpoint.Port(rawValue: 37377)!
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: stablePort)
+            let listener = try NWListener(using: parameters, on: stablePort)
             self.listener = listener
             listener.newConnectionHandler = { [weak self] connection in
                 guard let self else { connection.cancel(); return }
@@ -56,7 +59,8 @@ final class LocalGameServer: ObservableObject {
                 self.respond(connection, status: "405 Method Not Allowed", body: Data())
                 return
             }
-            let requested = String(fields[1].split(separator: "?", maxSplits: 1).first ?? "")
+            let rawPath = String(fields[1])
+            let requested = String(rawPath.split(separator: "?", maxSplits: 1).first ?? "")
             let path = (requested.removingPercentEncoding ?? requested)
             let relative = path == "/" ? "index.html" : String(path.dropFirst())
             // Only known public game files are exposed; no arbitrary Bundle
@@ -68,9 +72,18 @@ final class LocalGameServer: ObservableObject {
                 return
             }
             guard let root = Bundle.main.resourceURL?.appendingPathComponent("Game", isDirectory: true),
-                  let fileData = try? Data(contentsOf: root.appendingPathComponent(relative), options: .mappedIfSafe) else {
+                  var fileData = try? Data(contentsOf: root.appendingPathComponent(relative), options: .mappedIfSafe) else {
                 self.respond(connection, status: "404 Not Found", body: Data())
                 return
+            }
+            if relative == "index.html" && rawPath.contains("safe=1"),
+               let page = String(data: fileData, encoding: .utf8) {
+                // A second-stage rescue for actual WebKit process exits.
+                // The original bundled code stays intact; only the number
+                // of detailed street meshes changes for this HTTP response.
+                let safer = page.replacingOccurrences(of: "nearWick?2:6", with: "nearWick?5:12")
+                    .replacingOccurrences(of: "iosBuildingIndex%8!==0", with: "iosBuildingIndex%15!==0")
+                fileData = Data(safer.utf8)
             }
             let mime: String
             switch URL(fileURLWithPath: relative).pathExtension.lowercased() {

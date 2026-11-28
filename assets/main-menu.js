@@ -18,7 +18,7 @@
     #mainMenu .menuMobileRow input:checked::before{transform:translateX(20px)}
     #mainMenu .menuMobileRow input:focus-visible{outline:2px solid #ffe2a8;outline-offset:3px}
   `;
-  let chosen='medium';
+  let chosen=window.isleflightIOSApp?'low':'medium';
   try{const stored=localStorage.getItem('isleflight-graphics');if(['low','medium','high'].includes(stored))chosen=stored}catch{}
   const quality={low:.60,medium:.85,high:1};
   function setQuality(value){if(!quality[value])return;chosen=value;window.isleflightQuality=value;renderScale=quality[value];try{localStorage.setItem('isleflight-graphics',value)}catch{};document.getElementById('menuQuality').value=value}
@@ -48,7 +48,7 @@
   });
   const bar=document.querySelector('.toptools');const menuButton=document.createElement('button');menuButton.id='mainMenuButton';menuButton.textContent='☰ Menu';bar?.prepend(menuButton);
   setQuality(chosen);
-  function closeMenu(){menu.hidden=true;keys.clear();menuButton.focus()}
+  function closeMenu(){menu.hidden=true;keys.clear();menuButton.focus();window.dispatchEvent(new Event('isleflight-game-started'))}
   function openMenu(){menu.hidden=false;keys.clear();document.getElementById('menuSingle').focus()}
   menuButton.onclick=openMenu;
   document.getElementById('menuQuality').onchange=e=>setQuality(e.target.value);
