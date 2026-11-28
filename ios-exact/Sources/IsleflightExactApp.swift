@@ -19,13 +19,55 @@ struct IsleflightExactApp: App {
 /// behaves exactly as on the website, including with no internet connection.
 struct ExactFlightView: View {
     @StateObject private var server = LocalGameServer()
+    @State private var gameReady = false
+    @State private var loadingSlowly = false
+    @State private var loadingError: String?
+    @State private var retryNumber = 0
 
     var body: some View {
         ZStack {
             Color(red: 0.05, green: 0.14, blue: 0.20).ignoresSafeArea()
             if let port = server.port {
-                FlightWebView(port: port)
+                FlightWebView(port: port, gameReady: $gameReady, loadingError: $loadingError)
+                    .id(retryNumber)
                     .ignoresSafeArea()
+                if !gameReady {
+                    Color(red: 0.05, green: 0.14, blue: 0.20).ignoresSafeArea()
+                    VStack(spacing: 14) {
+                        Image(systemName: "airplane")
+                            .font(.system(size: 42, weight: .medium))
+                            .foregroundStyle(.cyan)
+                        Text("ISLEFLIGHT")
+                            .font(.system(size: 28, weight: .bold, design: .rounded))
+                        if let loadingError {
+                            Text(loadingError)
+                                .font(.footnote)
+                                .multilineTextAlignment(.center)
+                        } else {
+                            ProgressView("Opening original flight simulator…")
+                                .tint(.cyan)
+                        }
+                        if loadingSlowly && loadingError == nil {
+                            Text("Still loading the aircraft and scenery. You can retry if it stays here.")
+                                .font(.footnote)
+                                .multilineTextAlignment(.center)
+                        }
+                        if loadingSlowly || loadingError != nil {
+                            Button("Reload game") {
+                                gameReady = false
+                                loadingSlowly = false
+                                loadingError = nil
+                                retryNumber += 1
+                                warnIfSlow(retryNumber)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.cyan)
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .padding(24)
+                    .frame(maxWidth: 380)
+                }
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "airplane")
@@ -45,11 +87,22 @@ struct ExactFlightView: View {
             }
         }
         .onAppear { server.start() }
+        .onChange(of: server.port) { _, port in
+            if port != nil { warnIfSlow(retryNumber) }
+        }
+    }
+
+    private func warnIfSlow(_ attempt: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
+            if retryNumber == attempt && !gameReady { loadingSlowly = true }
+        }
     }
 }
 
 struct FlightWebView: UIViewRepresentable {
     let port: UInt16
+    @Binding var gameReady: Bool
+    @Binding var loadingError: String?
 
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -79,6 +132,34 @@ struct FlightWebView: UIViewRepresentable {
         """#
         config.userContentController.addUserScript(WKUserScript(source: fixedViewport,
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // Signal as soon as the actual game menu exists. Do not wait for all
+        // WebGL assets and third-party resources to finish loading.
+        let menuReady = #"""
+        (() => {
+          let sent = false;
+          const notify = () => {
+            if (sent || !document.getElementById('mainMenu')) return;
+            sent = true;
+            observer.disconnect();
+            window.webkit?.messageHandlers?.isleflightReady?.postMessage('ready');
+          };
+          const observer = new MutationObserver(notify);
+          observer.observe(document, { subtree: true, childList: true });
+          window.addEventListener('load', notify, { once: true });
+          notify();
+        })();
+        """#
+        config.userContentController.add(context.coordinator, name: "isleflightReady")
+        config.userContentController.addUserScript(WKUserScript(source: menuReady,
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // Both editions use this one shared controls file. Inject it early
+        // into the offline app; the website loads it from the main menu.
+        if let scriptURL = Bundle.main.url(forResource: "mobile-controls", withExtension: "js",
+                                           subdirectory: "Game/assets"),
+           let source = try? String(contentsOf: scriptURL, encoding: .utf8) {
+            config.userContentController.addUserScript(WKUserScript(source: source,
+                injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         if ProcessInfo.processInfo.arguments.contains("--smoke-web") {
             let diagnostics = #"""
             (() => {
@@ -101,6 +182,7 @@ struct FlightWebView: UIViewRepresentable {
                   'FRAME ' + typeof frame + '\n' +
                   'HUD ' + (document.getElementById('gsVal')?.textContent ?? '?') + '\n' +
                   'MOBILE ' + !!document.getElementById('iphoneFlightControls') + '\n' +
+                  'MODE ' + !!document.getElementById('menuMobileMode') + '\n' +
                   'VIEW ' + innerWidth + '×' + innerHeight + ' @' + devicePixelRatio + '\n' +
                   'ZOOM ' + (window.visualViewport?.scale ?? '?') + '\n' +
                   failures.slice(0, 3).join('\n');
@@ -117,11 +199,6 @@ struct FlightWebView: UIViewRepresentable {
             })();
             """#
             config.userContentController.addUserScript(WKUserScript(source: diagnostics,
-                injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        }
-        if let scriptURL = Bundle.main.url(forResource: "mobile-controls", withExtension: "js"),
-           let source = try? String(contentsOf: scriptURL, encoding: .utf8) {
-            config.userContentController.addUserScript(WKUserScript(source: source,
                 injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         let view = WKWebView(frame: .zero, configuration: config)
@@ -143,10 +220,28 @@ struct FlightWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    final class Coordinator: NSObject, WKNavigationDelegate {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        var parent: FlightWebView
+
+        init(_ parent: FlightWebView) { self.parent = parent }
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard message.name == "isleflightReady" else { return }
+            DispatchQueue.main.async {
+                self.parent.gameReady = true
+                self.parent.loadingError = nil
+            }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            webView.evaluateJavaScript("!!document.getElementById('mainMenu')") { result, _ in
+                if result as? Bool == true {
+                    DispatchQueue.main.async { self.parent.gameReady = true }
+                }
+            }
             if ProcessInfo.processInfo.arguments.contains("--smoke-web") {
                 webView.evaluateJavaScript("document.readyState + ' game=' + typeof frame") { result, error in
                     NSLog("ISLEFLIGHT WEB READY %@ %@", String(describing: result), String(describing: error))
@@ -157,6 +252,20 @@ struct FlightWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                      withError error: Error) {
             NSLog("ISLEFLIGHT WEB FAILED %@", error.localizedDescription)
+            DispatchQueue.main.async { self.parent.loadingError = error.localizedDescription }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
+                     withError error: Error) {
+            NSLog("ISLEFLIGHT WEB NAVIGATION FAILED %@", error.localizedDescription)
+            DispatchQueue.main.async { self.parent.loadingError = error.localizedDescription }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            DispatchQueue.main.async {
+                self.parent.gameReady = false
+                self.parent.loadingError = "The game renderer stopped. Reload to try again."
+            }
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

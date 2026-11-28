@@ -1,6 +1,6 @@
-// This file is injected only into the offline iPhone app. It does not replace
-// any game code. Its buttons send the same key events as the website's WASD,
-// arrow, rudder and brake controls, so browser physics remain unchanged.
+// Shared by the website and offline iPhone app. The on-screen buttons send
+// the game's original WASD, rudder and brake events; flight physics are
+// unchanged. Mobile Mode can be selected from the main menu.
 (() => {
   const install = () => {
   // The 3D scene can start drawing before the page's load event fires. Add
@@ -13,11 +13,13 @@
   const style = document.createElement('style');
   style.textContent = `
     #iphoneFlightControls.isCollapsed{display:none}
-    #iphoneControlToggle{position:fixed;right:max(12px,env(safe-area-inset-right));
+    #iphoneControlToggle{display:none;position:fixed;right:max(12px,env(safe-area-inset-right));
       bottom:max(9px,env(safe-area-inset-bottom));z-index:7;pointer-events:auto;
       padding:7px 11px;border:1px solid #a8cfcc99;border-radius:9px;
       background:#0b2839dd;color:#efffff;font:700 11px system-ui;
       touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    @media(pointer:coarse){#iphoneControlToggle{display:block}}
+    body.isleflight-mobile-mode #iphoneControlToggle{display:block}
     #iphoneFlightControls{position:fixed;inset:auto 0 45px;display:flex;
       justify-content:space-between;align-items:flex-end;pointer-events:none;
       padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));
@@ -48,8 +50,7 @@
       #iphoneFlightControls .mobileAction{width:56px;height:40px;font-size:9px}}
   `;
   document.head.appendChild(style);
-  // Keep the original website unobstructed until the player asks for touch
-  // controls. A Bluetooth keyboard/controller can be used with them hidden.
+  // Keep the original website unobstructed unless Mobile Mode is on.
   const root = document.createElement('div');
   root.id = 'iphoneFlightControls';
   root.classList.add('isCollapsed');
@@ -141,13 +142,22 @@
     padPointer = null;
     root.querySelectorAll('.pressed').forEach(node => node.classList.remove('pressed'));
   };
-  toggle.addEventListener('click', () => {
-    const expanded = root.classList.contains('isCollapsed');
-    if (!expanded) stopInputs();
-    root.classList.toggle('isCollapsed', !expanded);
-    toggle.textContent = expanded ? '✕ Hide controls' : '🎮 Show controls';
-    toggle.setAttribute('aria-expanded', String(expanded));
-  });
+  const setMobileMode = enabled => {
+    enabled = Boolean(enabled);
+    if (!enabled) stopInputs();
+    root.classList.toggle('isCollapsed', !enabled);
+    document.body.classList.toggle('isleflight-mobile-mode', enabled);
+    toggle.textContent = enabled ? '✕ Hide controls' : '🎮 Show controls';
+    toggle.setAttribute('aria-expanded', String(enabled));
+    try { localStorage.setItem('isleflight-mobile-mode', enabled ? '1' : '0'); } catch {}
+    window.dispatchEvent(new CustomEvent('isleflight-mobile-mode-change', { detail: { enabled } }));
+  };
+  window.isleflightSetMobileMode = setMobileMode;
+  window.isleflightMobileControlsAvailable = true;
+  let initiallyEnabled = false;
+  try { initiallyEnabled = localStorage.getItem('isleflight-mobile-mode') === '1'; } catch {}
+  setMobileMode(initiallyEnabled);
+  toggle.addEventListener('click', () => setMobileMode(root.classList.contains('isCollapsed')));
   window.addEventListener('blur', stopInputs);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopInputs();

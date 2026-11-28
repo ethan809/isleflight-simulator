@@ -14,8 +14,6 @@ targets:
     platform: iOS
     sources:
       - path: Sources
-      - path: Resources
-        buildPhase: resources
       - path: Game
         type: folder
         buildPhase: resources

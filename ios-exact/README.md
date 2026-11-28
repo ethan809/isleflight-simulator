@@ -19,11 +19,16 @@ This preserves the site's layout and leaves the game's own camera alone.
 
 There are still platform differences between Chrome and iOS WebKit: GPU
 backends, font rasterisation, touch input and performance can vary. iOS uses
-the game's existing WebGL fallback if WebGPU is unavailable. The native app
-injects touch yoke/throttle/rudder/brake controls because the website was
-built around keyboard/mouse input. To keep the original view unobstructed,
-these controls are **hidden initially**; tap **🎮 Show controls** in-game to
-reveal them, or **✕ Hide controls** to return to the website view.
+the game's existing WebGL fallback if WebGPU is unavailable. Both the website
+and app now include optional touch yoke/throttle/rudder/brake controls. Turn
+on **📱 Mobile Mode** on the main menu to show them; turn it off for the
+unobstructed original view. The **🎮 Show controls / ✕ Hide controls** button
+also switches the same setting. Your choice persists between launches.
+
+The local server streams the multi-megabyte game page in 64 KB chunks instead
+of sending it all at once. The app keeps a native loading screen visible until
+the game's actual menu loads. If loading takes over 20 seconds or WebKit
+reports a failure, it offers **Reload game** instead of remaining blue.
 
 ### Optional iOS memory capability
 

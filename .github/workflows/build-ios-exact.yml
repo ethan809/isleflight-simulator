@@ -26,6 +26,7 @@ jobs:
           cmp index.html ios-exact/Game/index.html
           test -f ios-exact/Game/assets/B737.flightgear.glb
           test -f ios-exact/Game/assets/england-osm.js
+          test -f ios-exact/Game/assets/mobile-controls.js
           test -f ios-exact/Game/assets/multiplayer.js
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -46,6 +47,7 @@ jobs:
           APP="$RUNNER_TEMP/isleflight-exact/Build/Products/Release-iphoneos/IsleflightExact.app"
           test -f "$APP/Game/index.html"
           test -f "$APP/Game/assets/B737.flightgear.glb"
+          test -f "$APP/Game/assets/mobile-controls.js"
           cmp index.html "$APP/Game/index.html"
       - name: Package unsigned IPA
         run: |

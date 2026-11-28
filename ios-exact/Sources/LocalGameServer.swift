@@ -93,9 +93,26 @@ final class LocalGameServer: ObservableObject {
         let headers = "HTTP/1.1 \(status)\r\nContent-Type: \(mime)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n"
         var message = Data(headers.utf8)
         message.append(body)
-        connection.send(content: message, completion: .contentProcessed { _ in
-            connection.cancel()
-        })
+        // index.html is several megabytes of JavaScript. Closing a socket
+        // immediately after a single huge send can truncate the response on
+        // a physical device, even when the simulator's loopback is fast.
+        // Stream bounded chunks, then gracefully finish the TCP write side.
+        func sendChunk(from offset: Int) {
+            guard offset < message.count else {
+                connection.send(content: nil, contentContext: .defaultMessage,
+                                isComplete: true, completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
+                return
+            }
+            let end = min(offset + 64 * 1024, message.count)
+            connection.send(content: message.subdata(in: offset..<end),
+                            completion: .contentProcessed { error in
+                guard error == nil else { connection.cancel(); return }
+                sendChunk(from: end)
+            })
+        }
+        sendChunk(from: 0)
     }
 
     deinit { listener?.cancel() }
