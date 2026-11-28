@@ -18,6 +18,8 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
   braking/reverse, road grip and off-road friction.
 - Flight simulation with throttle, pitch, roll/banked turns, lift, drag,
   climbing, descent and stall behaviour.
+- Aircraft selection: FlightGear Boeing 737-800, Airbus A320, Concorde, and
+  F-16; car selection: supercar, family sedan, hatchback, and SUV.
 - Multi-touch controls, speed/altitude HUD and three camera angles.
 - Low / Medium / High graphics quality selection (Low hides detail meshes,
   reduces render frame rate and disables antialiasing).
@@ -26,8 +28,9 @@ Metal-backed 3D game rendering), not WKWebView or an embedded website.
   MultipeerConnectivity and see each other moving in the game. Both devices
   must be nearby, with Bluetooth/Wi-Fi enabled and Local Network access
   allowed. This isn't an internet matchmaking service.
-- Detailed FlightGear 737 airframe with native textured materials, and the
-  original supercar's native mesh. Built-in geometry fallback is included.
+- Original detailed, textured aircraft meshes converted for native SceneKit,
+  including model-axis corrections so aircraft face the flight direction.
+  Built-in mesh fallbacks are included.
 
 **Not yet ported:** worldwide scenery, all aircraft/car choices, internet peer-to-peer
 multiplayer, and the full browser game's features. This is an honest first
@@ -74,13 +77,20 @@ steps aren't needed to build the checked-in iOS project.
 
 ## Attribution
 
-- Aircraft mesh (`B737.flightgear.glb` → `plane.obj`): **FlightGear
+- Boeing 737 mesh (`B737.flightgear.glb` → `plane.obj`): **FlightGear
   FGMEMBERS/737-800 contributors**, GPL-2.0,
   https://github.com/FGMEMBERS/737-800. The original `.glb` and contributing
   AC3D meshes are already checked in under `assets/`; the GPL text is in
   `assets/LICENSE-GPL-2.0.txt`.
 - Supercar mesh (`mid-engine-supercar.glb` → `car.obj`): **tevy**, CC0 1.0,
   https://tevy.dev/models/supercar.
+- Airbus A320 (`A320_nologo.glb` → `a320.obj`): **AMV Lab**, CC BY 4.0,
+  https://github.com/amvlab/aircraft-models.
+- Concorde (`Concorde.flightgear.glb` → `concorde.obj`): **FlightGear
+  Concorde contributors**, GPL-2.0, https://github.com/FGMEMBERS/Concorde.
+- F-16 (`F16.external.glb` → `f16.obj`): **syncopika**, original author
+  permission, https://github.com/syncopika/threejs-projects.
+- Family sedan, hatchback and SUV: **tevy**, CC0 1.0, https://tevy.dev/models/.
 - Road data: sourced from the existing Isleflight `realHighlandRoads` dataset
   and mapped footprints (© OpenStreetMap contributors). Highland heights are
   from the original Mapzen elevation dataset and Natural Earth coastline.

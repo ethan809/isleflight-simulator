@@ -9,15 +9,27 @@ root = Path.cwd()
 destination = root / 'ios' / 'Resources' / 'Models'
 destination.mkdir(parents=True, exist_ok=True)
 
-for name, source in [('plane', root / 'assets' / 'B737.flightgear.glb'),
-                     ('car', root / 'ios' / 'tools' / 'car-no-ktx.glb')]:
+for name, source in [
+    ('plane', root / 'assets' / 'B737.flightgear.glb'),
+    ('a320', root / 'assets' / 'A320_nologo.glb'),
+    ('concorde', root / 'assets' / 'Concorde.flightgear.glb'),
+    ('f16', root / 'assets' / 'F16.external.glb'),
+    ('car', root / 'ios' / 'tools' / 'car-no-ktx.glb'),
+    ('sedan', root / 'ios' / 'tools' / 'sedan-no-ktx.glb'),
+    ('hatchback', root / 'ios' / 'tools' / 'hatchback-no-ktx.glb'),
+    ('suv', root / 'ios' / 'tools' / 'suv-no-ktx.glb')
+]:
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
     for old_material in list(bpy.data.materials):
         bpy.data.materials.remove(old_material)
     for old_image in list(bpy.data.images):
         bpy.data.images.remove(old_image)
-    bpy.ops.import_scene.gltf(filepath=str(source))
+    try:
+        bpy.ops.import_scene.gltf(filepath=str(source))
+    except RuntimeError as error:
+        print('Skipping unsupported glTF:', source.name, error)
+        continue
     for index, asset in enumerate(bpy.data.images):
         if asset.source != 'FILE':
             continue

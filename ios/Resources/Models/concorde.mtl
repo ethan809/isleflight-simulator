@@ -1,0 +1,82 @@
+# Blender 4.3.2 MTL File: 'None'
+# www.blender.org
+
+newmtl FG_Concorde_0_DefaultWhite.001
+Ns 384.399994
+Ka 0.160000 0.160000 0.160000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd concorde-texture-0.png
+
+newmtl FG_Concorde_1_DefaultWhite.001
+Ns 384.399994
+Ka 0.160000 0.160000 0.160000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd concorde-texture-1.png
+
+newmtl FG_Concorde_2_DefaultWhite.005
+Ns 384.399994
+Ka 0.160000 0.160000 0.160000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd concorde-texture-0.png
+
+newmtl FG_Concorde_3_DefaultWhite
+Ns 384.399994
+Ka 0.160000 0.160000 0.160000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd concorde-texture-0.png
+
+newmtl FG_Concorde_4_DefaultWhite.007
+Ns 384.399994
+Ka 0.160000 0.160000 0.160000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd concorde-texture-0.png
+
+newmtl FG_Concorde_5_nozzleBlack
+Ns 384.399994
+Ka 0.160000 0.160000 0.160000
+Kd 0.000000 0.000000 0.000000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+
+newmtl FG_Concorde_6_DefaultWhite.009
+Ns 384.399994
+Ka 0.160000 0.160000 0.160000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd concorde-texture-0.png
+
+newmtl FG_Concorde_7_DefaultWhite.003
+Ns 384.399994
+Ka 0.160000 0.160000 0.160000
+Ks 0.500000 0.500000 0.500000
+Ke 0.000000 0.000000 0.000000
+Ni 1.500000
+d 1.000000
+illum 3
+map_Kd concorde-texture-0.png

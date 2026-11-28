@@ -14,6 +14,70 @@ enum GameButton {
     case throttleDown
 }
 
+enum AircraftChoice: String, CaseIterable, Identifiable {
+    case boeing737 = "Boeing 737-800"
+    case airbusA320 = "Airbus A320"
+    case concorde = "Concorde"
+    case f16 = "F-16 Fighting Falcon"
+
+    var id: String { rawValue }
+    var asset: String {
+        switch self {
+        case .boeing737: return "plane"
+        case .airbusA320: return "a320"
+        case .concorde: return "concorde"
+        case .f16: return "f16"
+        }
+    }
+    var modelYaw: Float {
+        switch self {
+        case .boeing737: return .pi / 2
+        case .airbusA320: return -.pi / 2
+        case .concorde: return .pi / 2
+        case .f16: return 0
+        }
+    }
+    var startSpeed: Float {
+        switch self {
+        case .boeing737, .airbusA320: return 67
+        case .concorde: return 120
+        case .f16: return 105
+        }
+    }
+    var chaseDistance: Float {
+        switch self {
+        case .boeing737, .airbusA320: return 69
+        case .concorde: return 95
+        case .f16: return 37
+        }
+    }
+}
+
+enum CarChoice: String, CaseIterable, Identifiable {
+    case supercar = "Supercar"
+    case sedan = "Family Sedan"
+    case hatchback = "Hatchback"
+    case suv = "SUV"
+
+    var id: String { rawValue }
+    var asset: String {
+        switch self {
+        case .supercar: return "car"
+        case .sedan: return "sedan"
+        case .hatchback: return "hatchback"
+        case .suv: return "suv"
+        }
+    }
+    var acceleration: Float {
+        switch self {
+        case .supercar: return 10.5
+        case .sedan: return 6.2
+        case .hatchback: return 6.7
+        case .suv: return 5.9
+        }
+    }
+}
+
 private struct PlayerInput {
     var x: Float = 0
     var y: Float = 0
@@ -36,11 +100,13 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
     let nearby = NearbySession()
 
     private let world: NativeWorld
-    private let aircraft: SCNNode
-    private let car: SCNNode
+    private var aircraft: SCNNode
+    private var car: SCNNode
     private let inputLock = NSLock()
     private var input = PlayerInput()
     private var requestedMode: GameMode?
+    private var requestedAircraft: AircraftChoice?
+    private var requestedCar: CarChoice?
     private var requestedQuality: GraphicsQuality?
     private var paused = true
     private var latestPeers: [String: PeerTransform] = [:]
@@ -50,6 +116,8 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
 
     // All simulation state is owned by SceneKit's update callback.
     private var activeMode: GameMode = .flight
+    private var activeAircraft: AircraftChoice = .boeing737
+    private var activeCar: CarChoice = .supercar
     private var lastFrameTime: TimeInterval = 0
     private var lastHUDTime: TimeInterval = 0
     private var cameraStyle = 0
@@ -71,7 +139,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let built = WorldBuilder.make()
         world = built
         scene = built.scene
-        aircraft = Self.loadVehicle("plane", fallback: Self.fallbackPlane())
+        aircraft = Self.loadVehicle("plane", fallback: Self.fallbackPlane(), modelYaw: .pi / 2)
         car = Self.loadVehicle("car", fallback: Self.fallbackCar())
         super.init()
 
@@ -105,11 +173,14 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         }
     }
 
-    func start(_ selected: GameMode) {
+    func start(_ selected: GameMode, aircraft chosenAircraft: AircraftChoice = .boeing737,
+               car chosenCar: CarChoice = .supercar) {
         mode = selected
         inputLock.lock()
         input = PlayerInput()
         requestedMode = selected
+        requestedAircraft = chosenAircraft
+        requestedCar = chosenCar
         paused = false
         inputLock.unlock()
     }
@@ -162,17 +233,34 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         inputLock.lock()
         let state = input
         let modeChange = requestedMode
+        let aircraftChange = requestedAircraft
+        let carChange = requestedCar
         let qualityChange = requestedQuality
         let changeCamera = requestedCameraChange
         let isPaused = paused
         let peerUpdates = latestPeers
         let lostPeers = disconnectedPeerNames
         requestedMode = nil
+        requestedAircraft = nil
+        requestedCar = nil
         requestedQuality = nil
         requestedCameraChange = false
         disconnectedPeerNames.removeAll()
         inputLock.unlock()
 
+        if let aircraftChange, aircraftChange != activeAircraft {
+            activeAircraft = aircraftChange
+            aircraft.removeFromParentNode()
+            aircraft = Self.loadVehicle(aircraftChange.asset, fallback: Self.fallbackPlane(),
+                                        modelYaw: aircraftChange.modelYaw)
+            scene.rootNode.addChildNode(aircraft)
+        }
+        if let carChange, carChange != activeCar {
+            activeCar = carChange
+            car.removeFromParentNode()
+            car = Self.loadVehicle(carChange.asset, fallback: Self.fallbackCar())
+            scene.rootNode.addChildNode(car)
+        }
         if let modeChange { reset(to: modeChange) }
         if let qualityChange { world.details.isHidden = qualityChange == .low }
         if changeCamera { cameraStyle = (cameraStyle + 1) % 3 }
@@ -254,7 +342,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
             flightPitch = 0
             flightBank = 0
             throttle = 0.62
-            airspeed = 67
+            airspeed = activeAircraft.startSpeed
             verticalSpeed = 0
             planePosition = SCNVector3(0, HighlandTerrain.shared.height(x: 0, z: 0) + 125, 0)
             aircraft.position = planePosition
@@ -278,7 +366,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         }
         // Snap camera on mode transitions to avoid flying across the entire map.
         let target = newMode == .flight ? planePosition : carPosition
-        let distance: Float = newMode == .flight ? 63 : 11
+        let distance: Float = newMode == .flight ? activeAircraft.chaseDistance : 11
         camera.position = SCNVector3(target.x + sin(heading) * distance,
                                     target.y + (newMode == .flight ? 25 : 5),
                                     target.z + cos(heading) * distance)
@@ -301,12 +389,13 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         // gravity and climb drag. It is separate from the webpage physics.
         let angleOfAttack = flightPitch - atan2(verticalSpeed, max(airspeed, 1))
         let liftCoefficient = max(0.12, min(1.65, 0.93 + angleOfAttack * 2.8))
-        let relativeSpeed = airspeed / 67
+        let relativeSpeed = airspeed / activeAircraft.startSpeed
         let lift = 9.81 * liftCoefficient * relativeSpeed * relativeSpeed * cos(flightBank)
-        let drag = 0.00095 * airspeed * airspeed + 0.95
+        let dragRatio = airspeed / activeAircraft.startSpeed
+        let drag = 4.25 * dragRatio * dragRatio + 0.95
         let thrust = throttle * 12.0
         airspeed = max(14, min(190, airspeed + (thrust - drag - 9.81 * sin(flightPitch)) * dt))
-        verticalSpeed += (lift - 9.81 - verticalSpeed * 0.14) * dt
+        verticalSpeed += (lift - 9.81 - verticalSpeed * 1.8) * dt
         verticalSpeed = max(-55, min(55, verticalSpeed))
         heading += (-sin(flightBank)) * (9.81 / max(airspeed, 25)) * dt
 
@@ -336,7 +425,7 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         }
 
         let traction: Float = onRoad ? 1 : 0.45
-        let acceleration: Float = onRoad ? 10.5 : 4.5
+        let acceleration: Float = onRoad ? activeCar.acceleration : activeCar.acceleration * 0.45
         let maxSpeed: Float = onRoad ? 60 : 24
 
         if state.accelerate {
@@ -384,9 +473,9 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let distance: Float
         let elevation: Float
         switch (flight, cameraStyle) {
-        case (true, 0): distance = 70; elevation = 24
+        case (true, 0): distance = activeAircraft.chaseDistance; elevation = 24
         case (true, 1): distance = 2; elevation = 4.3
-        case (true, _): distance = 120; elevation = 95
+        case (true, _): distance = activeAircraft.chaseDistance * 1.75; elevation = 95
         case (false, 0): distance = 12; elevation = 5
         case (false, 1): distance = -1.7; elevation = 1.85
         case (false, _): distance = 24; elevation = 27
@@ -404,16 +493,22 @@ final class GameEngine: NSObject, ObservableObject, SCNSceneRendererDelegate {
                                   position.z - cos(heading) * lookAhead))
     }
 
-    private static func loadVehicle(_ name: String, fallback: SCNNode) -> SCNNode {
+    private static func loadVehicle(_ name: String, fallback: SCNNode,
+                                    modelYaw: Float = 0) -> SCNNode {
         let paths = ["Models/\(name).obj", "\(name).obj"]
         for path in paths {
             guard let scene = SCNScene(named: path) else { continue }
             let root = SCNNode()
+            let model = SCNNode()
+            model.eulerAngles.y = modelYaw
             for child in scene.rootNode.childNodes {
                 child.removeFromParentNode()
-                root.addChildNode(child)
+                model.addChildNode(child)
             }
-            if !root.childNodes.isEmpty { return root }
+            if !model.childNodes.isEmpty {
+                root.addChildNode(model)
+                return root
+            }
         }
         return fallback
     }

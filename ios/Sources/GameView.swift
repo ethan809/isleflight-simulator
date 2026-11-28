@@ -38,6 +38,8 @@ struct GameView: View {
     @State private var showingMenu = true
     @State private var showingGraphics = false
     @State private var quality: GraphicsQuality = .high
+    @State private var chosenAircraft: AircraftChoice = .boeing737
+    @State private var chosenCar: CarChoice = .supercar
 
     var body: some View {
         GeometryReader { proxy in
@@ -168,15 +170,44 @@ struct GameView: View {
 
                     HStack(spacing: 12) {
                         modeCard(icon: "airplane", title: "FLY", description: "Pilot over the Highlands") {
-                            engine.start(.flight)
+                            engine.start(.flight, aircraft: chosenAircraft, car: chosenCar)
                             showingMenu = false
                         }
                         modeCard(icon: "car.side.fill", title: "DRIVE", description: "Explore real local roads") {
-                            engine.start(.driving)
+                            engine.start(.driving, aircraft: chosenAircraft, car: chosenCar)
                             showingMenu = false
                         }
                     }
                     .frame(maxWidth: 580)
+
+                    HStack(spacing: 15) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("AIRCRAFT")
+                                .font(.system(size: 10, weight: .black, design: .rounded))
+                                .foregroundStyle(.cyan)
+                            Picker("Aircraft", selection: $chosenAircraft) {
+                                ForEach(AircraftChoice.allCases) { aircraft in
+                                    Text(aircraft.rawValue).tag(aircraft)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(.white)
+                        }
+                        Spacer()
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("CAR")
+                                .font(.system(size: 10, weight: .black, design: .rounded))
+                                .foregroundStyle(.cyan)
+                            Picker("Car", selection: $chosenCar) {
+                                ForEach(CarChoice.allCases) { car in
+                                    Text(car.rawValue).tag(car)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            .tint(.white)
+                        }
+                    }
+                    .frame(maxWidth: 530)
 
                     HStack(spacing: 12) {
                         Image(systemName: "slider.horizontal.3")
