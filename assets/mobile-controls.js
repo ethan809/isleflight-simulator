@@ -20,6 +20,10 @@
       touch-action:manipulation;-webkit-tap-highlight-color:transparent}
     @media(pointer:coarse){#iphoneControlToggle{display:block}}
     body.isleflight-mobile-mode #iphoneControlToggle{display:block}
+    /* Mobile Mode replaces the desktop keyboard guide with touch controls. */
+    body.isleflight-mobile-mode footer .controls,
+    body.isleflight-mobile-mode footer #carControlGuide{display:none!important}
+    body.isleflight-mobile-mode .toptools .key{display:none!important}
     #iphoneFlightControls{position:fixed;inset:auto 0 45px;display:flex;
       justify-content:space-between;align-items:flex-end;pointer-events:none;
       padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));
@@ -142,11 +146,34 @@
     padPointer = null;
     root.querySelectorAll('.pressed').forEach(node => node.classList.remove('pressed'));
   };
+  // Remove PC shortcut prefixes from the action buttons while touch mode is active.
+  // Keep the latest desktop label so dynamic labels (simulation rate, gear, view)
+  // can still be restored correctly when Mobile Mode is switched off.
+  const updateShortcutLabels = enabled => {
+    document.querySelectorAll('.flightbar button, #viewBtn').forEach(button => {
+      const current = button.textContent || '';
+      if (enabled) {
+        if (/^[A-Z] · /.test(current)) button.dataset.desktopShortcutLabel = current;
+        const touchLabel = current.replace(/^[A-Z] · /, '');
+        if (touchLabel !== current) button.textContent = touchLabel;
+      } else if (button.dataset.desktopShortcutLabel && !/^[A-Z] · /.test(current)) {
+        button.textContent = button.dataset.desktopShortcutLabel;
+      }
+    });
+  };
+  // The page creates some toolbar buttons after this file runs and updates
+  // several labels during flight, so keep the touch labels in sync.
+  const shortcutObserver = new MutationObserver(() => {
+    updateShortcutLabels(document.body?.classList.contains('isleflight-mobile-mode'));
+  });
+  shortcutObserver.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+
   const setMobileMode = enabled => {
     enabled = Boolean(enabled);
     if (!enabled) stopInputs();
     root.classList.toggle('isCollapsed', !enabled);
     document.body.classList.toggle('isleflight-mobile-mode', enabled);
+    updateShortcutLabels(enabled);
     toggle.textContent = enabled ? '✕ Hide controls' : '🎮 Show controls';
     toggle.setAttribute('aria-expanded', String(enabled));
     try { localStorage.setItem('isleflight-mobile-mode', enabled ? '1' : '0'); } catch {}
