@@ -46,8 +46,8 @@ replaceOne(
 // afterwards. Switching aircraft still fetches the chosen real model.
 replaceOne(
   'await Promise.all(Object.keys(artistFiles).map(async name=>{',
-  'await Promise.all([artistSources[fleet.value]].filter(Boolean).map(async name=>{',
-  'selected 3D aircraft loading'
+  'await Promise.all([artistSources[fleet.value]].filter(Boolean).map(async name=>{\n  if(artistAirframes.has(name)){if(artistSources[fleet.value]===name)buildPlane();return;}',
+  'selected 3D aircraft loading with cache'
 );
 replaceOne('void loadCarModels();', 'window.isleflightLoadCars=loadCarModels;', 'deferred car loading');
 replaceOne(
@@ -59,6 +59,24 @@ replaceOne(
   'fleet.onchange=chooseAircraft;',
   'fleet.onchange=()=>{chooseAircraft();void loadArtistAirframes()};',
   'load real model on aircraft selection'
+);
+replaceOne(
+  'quickFleet.onchange=()=>{fleet.value=quickFleet.value;chooseAircraft()};',
+  `quickFleet.onchange=()=>{
+ fleet.value=quickFleet.value;
+ chooseAircraft();
+ typeBadge.textContent=fleet.value.toUpperCase()+' · LOADING REAL 3D MODEL…';
+ void loadArtistAirframes();
+};`,
+  'load real model from quick aircraft selector'
+);
+replaceOne(
+  `}catch(err){console.warn('Airframe model unavailable:',name,err)}`,
+  `}catch(err){
+   console.warn('Airframe model unavailable:',name,err);
+   if(artistSources[fleet.value]===name)typeBadge.textContent=fleet.value.toUpperCase()+' · MODEL LOAD FAILED';
+  }`,
+  'report failed aircraft model loads'
 );
 replaceOne(
   'updateTraffic(plane,0);requestAnimationFrame(frame);',
