@@ -114,15 +114,15 @@
       try{
         if(typeof gamepadFlight!=='undefined'){
           gamepadFlight.roll=x;
-          gamepadFlight.pitch=-y;
+          gamepadFlight.pitch=y;
         }else{
           const threshold=.08;
           const keys=['a','d','arrowup','arrowdown'];
           const wanted=[];
           if(x< -threshold)wanted.push('a');
           if(x>threshold)wanted.push('d');
-          if(y< -threshold)wanted.push('arrowdown');
-          if(y>threshold)wanted.push('arrowup');
+          if(y< -threshold)wanted.push('arrowup');
+          if(y>threshold)wanted.push('arrowdown');
           keys.forEach(key=>{
             if(wanted.includes(key)&&!fallbackKeys.has(key)){
               fallbackKeys.add(key);
