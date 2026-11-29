@@ -34,7 +34,7 @@
   document.body.append(menu);
   const mobileRow=document.createElement('label');
   mobileRow.className='menuMobileRow';
-  mobileRow.innerHTML='<span class="menuMobileCopy"><strong>📱 Mobile Mode</strong><small>On-screen yoke, throttle and rudder</small></span><input id="menuMobileMode" type="checkbox" aria-label="Enable mobile touch controls">';
+  mobileRow.innerHTML='<span class="menuMobileCopy"><strong>📱 Mobile Mode</strong><small>One smooth yoke · cockpit · change aircraft · game speed</small></span><input id="menuMobileMode" type="checkbox" aria-label="Enable mobile touch controls">';
   menu.querySelector('#menuQuality').after(mobileRow);
   const mobileInput=mobileRow.querySelector('input');
   mobileInput.checked=document.body.classList.contains('isleflight-mobile-mode');
