@@ -8,7 +8,7 @@
 
     const style = document.createElement('style');
     style.textContent = `
-      body.isleflight-mobile-mode #iphoneControlToggle{display:none!important}
+      body.isleflight-mobile-mode #iphoneControlToggle{display:none!important}\n      #iphoneControlToggle{display:none!important}
       body.isleflight-mobile-mode footer,
       body.isleflight-mobile-mode footer .hud,
       body.isleflight-mobile-mode footer .controls,
