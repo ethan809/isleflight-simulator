@@ -1,212 +1,200 @@
-// Shared by the website and offline iPhone app. The on-screen buttons send
-// the game's original WASD, rudder and brake events; flight physics are
-// unchanged. Mobile Mode can be selected from the main menu.
+// iPhone flight controls for Isleflight.
+// Mobile Mode is deliberately minimal: one smooth, spring-centred flight yoke,
+// plus the original simulation-rate, cockpit-view and aircraft-selection actions.
 (() => {
   const install = () => {
-  // The 3D scene can start drawing before the page's load event fires. Add
-  // controls as soon as the document has a body, even during long asset loads.
-  if (!document.head || !document.body) {
-    setTimeout(install, 50);
-    return;
-  }
-  if (document.getElementById('iphoneFlightControls')) return;
-  const style = document.createElement('style');
-  style.textContent = `
-    #iphoneFlightControls.isCollapsed{display:none}
-    #iphoneControlToggle{display:none;position:fixed;left:50%;right:auto;bottom:max(8px,env(safe-area-inset-bottom));
-      transform:translateX(-50%);z-index:7;pointer-events:auto;
-      padding:7px 11px;border:1px solid #a8cfcc99;border-radius:9px;
-      background:#0b2839dd;color:#efffff;font:700 11px system-ui;
-      touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-    @media(pointer:coarse){#iphoneControlToggle{display:block}}
-    body.isleflight-mobile-mode #iphoneControlToggle{display:block}
-    /* Mobile Mode replaces the desktop keyboard guide with touch controls. */
-    body.isleflight-mobile-mode footer .controls,
-    body.isleflight-mobile-mode footer #carControlGuide{display:none!important}
-    body.isleflight-mobile-mode .toptools .key{display:none!important}
-    /* Keep the flight toolbar and instrument strip clear of the touch surfaces. */
-    body.isleflight-mobile-mode .flightbar{
-      bottom:170px!important;right:12px!important;max-width:calc(100vw - 24px);
-      flex-wrap:wrap;justify-content:flex-end
-    }
-    body.isleflight-mobile-mode footer .hud{
-      position:fixed;left:max(12px,env(safe-area-inset-left));bottom:170px;
-      z-index:4;max-width:calc(100vw - 24px)
-    }
-    body.isleflight-mobile-mode footer .hud>div{padding:0 6px}
-    body.isleflight-mobile-mode footer .hud .number{font-size:16px}
-    @media(max-height:410px){
-      body.isleflight-mobile-mode .flightbar{bottom:155px!important}
-      body.isleflight-mobile-mode footer .hud{bottom:155px}
-    }
-    #iphoneFlightControls{position:fixed;inset:auto 0 max(12px,env(safe-area-inset-bottom));display:flex;
-      justify-content:space-between;align-items:flex-end;pointer-events:none;
-      padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));
-      z-index:5;font:800 11px system-ui;color:white;user-select:none;-webkit-user-select:none}
-    #iphoneFlightControls *{box-sizing:border-box;touch-action:none}
-    #iphoneFlightControls .mobilePad{width:116px;height:116px;position:relative;
-      border-radius:50%;background:#0c2734b8;border:2px solid #8ac7cc9a;
-      box-shadow:0 6px 20px #071b26aa;pointer-events:auto}
-    #iphoneFlightControls .mobilePad:before,#iphoneFlightControls .mobilePad:after{
-      content:'';position:absolute;background:#c6f4ed4a;left:50%;top:12px;width:1px;height:88px}
-    #iphoneFlightControls .mobilePad:after{transform:rotate(90deg)}
-    #iphoneFlightControls .mobileKnob{position:absolute;left:35px;top:35px;width:42px;
-      height:42px;border-radius:50%;border:2px solid #c0fff5;background:#1b788c;
-      box-shadow:0 0 13px #2bcde088;pointer-events:none}
-    #iphoneFlightControls .mobileLabel{position:absolute;bottom:-20px;left:0;right:0;
-      text-align:center;text-shadow:0 2px 5px #000}
-    #iphoneFlightControls .mobileActions{pointer-events:auto;display:grid;
-      grid-template-columns:repeat(3,64px);gap:6px;align-items:end}
-    #iphoneFlightControls .mobileAction{border-radius:12px;width:64px;height:47px;
-      background:#122f3edb;border:1px solid #b0d8d8a8;color:#f5ffff;
-      font:800 10px/1.25 system-ui;padding:5px 2px;touch-action:none}
-    #iphoneFlightControls .mobileAction.pressed{background:#72d4ca;color:#092632}
-    #iphoneFlightControls .mobileAction.brake{border-color:#f5ba85}
-    @media(max-height:410px){#iphoneFlightControls{bottom:max(12px,env(safe-area-inset-bottom))}
-      #iphoneFlightControls .mobilePad{width:100px;height:100px}
-      #iphoneFlightControls .mobileKnob{left:29px;top:29px}
-      #iphoneFlightControls .mobileActions{grid-template-columns:repeat(3,56px);gap:4px}
-      #iphoneFlightControls .mobileAction{width:56px;height:40px;font-size:9px}}
-  `;
-  document.head.appendChild(style);
-  // Keep the original website unobstructed unless Mobile Mode is on.
-  const root = document.createElement('div');
-  root.id = 'iphoneFlightControls';
-  root.classList.add('isCollapsed');
-  root.innerHTML = `<div class="mobilePad" role="group" aria-label="Flight yoke or car steering">
-    <div class="mobileKnob"></div><span class="mobileLabel">YOKE / STEER</span></div>
-    <div class="mobileActions">
-      <button class="mobileAction" data-hold="z">RUDDER<br>LEFT</button>
-      <button class="mobileAction" data-hold="w">THROTTLE<br>+</button>
-      <button class="mobileAction" data-hold="x">RUDDER<br>RIGHT</button>
-      <button class="mobileAction" data-hold="arrowup">NOSE<br>DOWN</button>
-      <button class="mobileAction brake" data-hold=" ">WHEEL<br>BRAKE</button>
-      <button class="mobileAction" data-hold="s">THROTTLE<br>−</button>
-    </div>`;
-  document.body.appendChild(root);
-  const toggle = document.createElement('button');
-  toggle.id = 'iphoneControlToggle';
-  toggle.type = 'button';
-  toggle.textContent = '🎮 Show controls';
-  toggle.setAttribute('aria-controls', root.id);
-  toggle.setAttribute('aria-expanded', 'false');
-  document.body.appendChild(toggle);
+    if (!document.head || !document.body) { setTimeout(install, 50); return; }
+    if (document.getElementById('iphoneFlightControls')) return;
 
-  const pressed = new Set();
-  const setKey = (key, down) => {
-    if (down === pressed.has(key)) return;
-    if (down) pressed.add(key); else pressed.delete(key);
-    window.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {
-      key, bubbles: true, cancelable: true
-    }));
-  };
-  const activeAxes = new Set();
-  const pad = root.querySelector('.mobilePad');
-  const knob = root.querySelector('.mobileKnob');
-  let padPointer = null;
-  let lastAxes = [];
-  const axisKeys = ['a','d','arrowup','arrowdown'];
-  const setAxes = (x, y) => {
-    const wanted = [];
-    if (x < -.27) wanted.push('a');
-    if (x > .27) wanted.push('d');
-    if (y < -.27) wanted.push('arrowup');
-    if (y > .27) wanted.push('arrowdown');
-    axisKeys.forEach(key => setKey(key, wanted.includes(key)));
-    lastAxes = wanted;
-    const radius = pad.clientWidth / 2 - 22;
-    knob.style.transform = `translate(${x * radius}px,${y * radius}px)`;
-  };
-  const movePad = event => {
-    const box = pad.getBoundingClientRect();
-    const x = (event.clientX - box.left - box.width / 2) / (box.width * .36);
-    const y = (event.clientY - box.top - box.height / 2) / (box.height * .36);
-    setAxes(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
-  };
-  pad.addEventListener('pointerdown', e => {
-    e.preventDefault();e.stopPropagation();
-    if (padPointer !== null) return;
-    padPointer = e.pointerId;pad.setPointerCapture(e.pointerId);movePad(e);
-  });
-  pad.addEventListener('pointermove', e => {
-    if (e.pointerId !== padPointer) return;
-    e.preventDefault();e.stopPropagation();movePad(e);
-  });
-  const endPad = e => {
-    if (e.pointerId !== padPointer) return;
-    e.preventDefault();e.stopPropagation();padPointer = null;setAxes(0, 0);
-  };
-  pad.addEventListener('pointerup', endPad);
-  pad.addEventListener('pointercancel', endPad);
-  pad.addEventListener('lostpointercapture', endPad);
+    const style = document.createElement('style');
+    style.textContent = `
+      body.isleflight-mobile-mode #iphoneControlToggle{display:none!important}
+      body.isleflight-mobile-mode footer,
+      body.isleflight-mobile-mode footer .hud,
+      body.isleflight-mobile-mode footer .controls,
+      body.isleflight-mobile-mode #controllerStatus,
+      body.isleflight-mobile-mode #cue,
+      body.isleflight-mobile-mode #scope,
+      body.isleflight-mobile-mode #walkHelp,
+      body.isleflight-mobile-mode #rollHelp{display:none!important}
 
-  for (const button of root.querySelectorAll('[data-hold]')) {
-    const key = button.dataset.hold;
-    const release = event => {
-      event?.preventDefault();event?.stopPropagation();
-      button.classList.remove('pressed');setKey(key, false);
-    };
-    button.addEventListener('pointerdown', e => {
-      e.preventDefault();e.stopPropagation();
-      button.setPointerCapture(e.pointerId);
-      button.classList.add('pressed');setKey(key, true);
-    });
-    button.addEventListener('pointerup', release);
-    button.addEventListener('pointercancel', release);
-    button.addEventListener('lostpointercapture', release);
-  }
-  const stopInputs = () => {
-    [...pressed].forEach(key => setKey(key, false));
-    knob.style.transform = '';
-    padPointer = null;
-    root.querySelectorAll('.pressed').forEach(node => node.classList.remove('pressed'));
-  };
-  // Remove PC shortcut prefixes from the action buttons while touch mode is active.
-  // Keep the latest desktop label so dynamic labels (simulation rate, gear, view)
-  // can still be restored correctly when Mobile Mode is switched off.
-  const updateShortcutLabels = enabled => {
-    document.querySelectorAll('.flightbar button, #viewBtn').forEach(button => {
-      const current = button.textContent || '';
-      if (enabled) {
-        if (/^[A-Z] · /.test(current)) button.dataset.desktopShortcutLabel = current;
-        const touchLabel = current.replace(/^[A-Z] · /, '');
-        if (touchLabel !== current) button.textContent = touchLabel;
-      } else if (button.dataset.desktopShortcutLabel && !/^[A-Z] · /.test(current)) {
-        button.textContent = button.dataset.desktopShortcutLabel;
+      /* Keep only the three flight actions requested for touch. */
+      body.isleflight-mobile-mode .toptools #driveBtn,
+      body.isleflight-mobile-mode .toptools #invernessJump,
+      body.isleflight-mobile-mode .toptools #setupButton,
+      body.isleflight-mobile-mode .toptools #chartButton{display:none!important}
+      body.isleflight-mobile-mode .toptools #quickSwapBtn,
+      body.isleflight-mobile-mode .toptools #viewBtn{display:inline-flex!important}
+      body.isleflight-mobile-mode .flightbar button:not(#rateBtn){display:none!important}
+      body.isleflight-mobile-mode .flightbar{
+        position:fixed!important;left:auto!important;right:max(14px,env(safe-area-inset-right))!important;
+        top:auto!important;bottom:max(18px,env(safe-area-inset-bottom))!important;
+        transform:none!important;display:flex!important;z-index:8!important;
+        width:auto!important;max-width:none!important;overflow:visible!important;
+        gap:0!important
       }
-    });
-  };
-  // The page creates some toolbar buttons after this file runs and updates
-  // several labels during flight, so keep the touch labels in sync.
-  const shortcutObserver = new MutationObserver(() => {
-    updateShortcutLabels(document.body?.classList.contains('isleflight-mobile-mode'));
-  });
-  shortcutObserver.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+      body.isleflight-mobile-mode .flightbar #rateBtn{
+        display:inline-flex!important;align-items:center;justify-content:center;
+        min-width:76px;min-height:46px;padding:10px 13px!important;
+        border-radius:13px;font:750 14px system-ui!important;
+        background:#102f3feF;border:1px solid #8bd3d1;color:#f5ffff;
+        box-shadow:0 5px 18px #00192399
+      }
+      body.isleflight-mobile-mode .toptools{gap:6px;flex-wrap:nowrap}
+      body.isleflight-mobile-mode .toptools button{
+        min-height:42px;padding:8px 11px;font-size:12px
+      }
+      body.isleflight-mobile-mode .toptools .key{display:none!important}
 
-  const setMobileMode = enabled => {
-    enabled = Boolean(enabled);
-    if (!enabled) stopInputs();
-    root.classList.toggle('isCollapsed', !enabled);
-    document.body.classList.toggle('isleflight-mobile-mode', enabled);
-    updateShortcutLabels(enabled);
-    toggle.textContent = enabled ? '✕ Hide controls' : '🎮 Show controls';
-    toggle.setAttribute('aria-expanded', String(enabled));
-    try { localStorage.setItem('isleflight-mobile-mode', enabled ? '1' : '0'); } catch {}
-    window.dispatchEvent(new CustomEvent('isleflight-mobile-mode-change', { detail: { enabled } }));
-  };
-  window.isleflightSetMobileMode = setMobileMode;
-  window.isleflightMobileControlsAvailable = true;
-  let initiallyEnabled = Boolean(window.isleflightIOSApp);
-  try {
-    const savedMode = localStorage.getItem('isleflight-mobile-mode');
-    if (savedMode !== null) initiallyEnabled = savedMode === '1';
-  } catch {}
-  setMobileMode(initiallyEnabled);
-  toggle.addEventListener('click', () => setMobileMode(root.classList.contains('isCollapsed')));
-  window.addEventListener('blur', stopInputs);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopInputs();
-  });
+      #iphoneFlightControls{display:none;position:fixed;left:max(18px,env(safe-area-inset-left));
+        bottom:max(24px,env(safe-area-inset-bottom));z-index:7;pointer-events:none;
+        width:min(196px,46vw);aspect-ratio:1;user-select:none;-webkit-user-select:none}
+      body.isleflight-mobile-mode #iphoneFlightControls{display:block}
+      #iphoneFlightControls *{box-sizing:border-box}
+      #iphoneFlightControls .yokeBase{
+        position:absolute;inset:0;border-radius:50%;pointer-events:auto;
+        touch-action:none;display:grid;place-items:center;
+        background:radial-gradient(circle at 35% 28%,#214b5cdd,#071d2bdd 72%);
+        border:2px solid #8edbd0aa;
+        box-shadow:inset 0 0 0 9px #c3fff018,0 8px 28px #00121bbd
+      }
+      #iphoneFlightControls .yokeBase:before,
+      #iphoneFlightControls .yokeBase:after{
+        content:'';position:absolute;background:#baf8ec36;pointer-events:none
+      }
+      #iphoneFlightControls .yokeBase:before{width:1px;height:78%;left:50%;top:11%}
+      #iphoneFlightControls .yokeBase:after{height:1px;width:78%;left:11%;top:50%}
+      #iphoneFlightControls .yokeRing{
+        position:absolute;inset:19%;border:1px solid #b7f4e65a;border-radius:50%;
+        pointer-events:none
+      }
+      #iphoneFlightControls .yokeKnob{
+        position:absolute;left:50%;top:50%;width:31%;height:31%;
+        transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;
+        background:radial-gradient(circle at 35% 28%,#8ff5e9,#237c91 72%);
+        border:2px solid #e0fff6;box-shadow:0 3px 14px #00131dbb,inset 0 -4px 8px #06384988
+      }
+      #iphoneFlightControls .yokeLabel{
+        position:absolute;left:0;right:0;bottom:-23px;text-align:center;
+        color:#e9ffff;font:750 10px system-ui;letter-spacing:1.5px;
+        text-shadow:0 2px 5px #00131d
+      }
+      @media(max-height:500px){
+        #iphoneFlightControls{width:min(154px,38vw);bottom:max(12px,env(safe-area-inset-bottom))}
+        body.isleflight-mobile-mode .flightbar{bottom:max(12px,env(safe-area-inset-bottom))!important}
+      }
+    `;
+    document.head.appendChild(style);
+
+    const root=document.createElement('div');
+    root.id='iphoneFlightControls';
+    root.innerHTML='<div class="yokeBase" role="group" aria-label="Flight yoke. Drag left and right to bank, push forward to lower the nose and pull back to raise it."><div class="yokeRing"></div><div class="yokeKnob"></div><span class="yokeLabel">FLIGHT YOKE</span></div>';
+    document.body.appendChild(root);
+
+    const toggle=document.createElement('button');
+    toggle.id='iphoneControlToggle';toggle.type='button';
+    toggle.setAttribute('aria-controls',root.id);
+    toggle.setAttribute('aria-expanded','false');
+    toggle.textContent='Mobile controls';
+    document.body.appendChild(toggle);
+
+    const base=root.querySelector('.yokeBase');
+    const knob=root.querySelector('.yokeKnob');
+    let pointer=null, x=0, y=0, raf=0;
+
+    // Gentle centre dead-zone and a progressive response make small corrections
+    // predictable while preserving full authority near the edge of the yoke.
+    const shape=value=>{
+      const sign=Math.sign(value),magnitude=Math.abs(value),dead=.055;
+      if(magnitude<=dead)return 0;
+      const t=Math.min(1,(magnitude-dead)/(1-dead));
+      return sign*(.72*t+.28*t*t*t);
+    };
+    const writeAxes=()=>{
+      try{
+        if(typeof gamepadFlight!=='undefined'){
+          gamepadFlight.roll=x;
+          gamepadFlight.pitch=-y;
+        }else{
+          const threshold=.08;
+          const keys=['a','d','arrowup','arrowdown'];
+          const wanted=[];
+          if(x< -threshold)wanted.push('a');
+          if(x>threshold)wanted.push('d');
+          if(y< -threshold)wanted.push('arrowdown');
+          if(y>threshold)wanted.push('arrowup');
+          keys.forEach(key=>{
+            if(wanted.includes(key)&&!fallbackKeys.has(key)){
+              fallbackKeys.add(key);
+              window.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+            }else if(!wanted.includes(key)&&fallbackKeys.has(key)){
+              fallbackKeys.delete(key);
+              window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true}));
+            }
+          });
+        }
+      }catch(_){}
+    };
+    const fallbackKeys=new Set();
+    const draw=()=>{
+      raf=0;
+      const radius=Math.max(0,base.clientWidth*.31);
+      knob.style.transform=`translate(calc(-50% + ${x*radius}px),calc(-50% + ${y*radius}px))`;
+      writeAxes();
+    };
+    const schedule=()=>{if(!raf)raf=requestAnimationFrame(draw)};
+    const move=e=>{
+      const rect=base.getBoundingClientRect();
+      const radius=Math.min(rect.width,rect.height)*.39;
+      const rawX=(e.clientX-(rect.left+rect.width/2))/radius;
+      const rawY=(e.clientY-(rect.top+rect.height/2))/radius;
+      x=shape(Math.max(-1,Math.min(1,rawX)));
+      y=shape(Math.max(-1,Math.min(1,rawY)));
+      schedule();
+    };
+    const release=e=>{
+      if(e&&pointer!==e.pointerId)return;
+      pointer=null;x=0;y=0;schedule();
+    };
+    base.addEventListener('pointerdown',e=>{
+      e.preventDefault();e.stopPropagation();
+      if(pointer!==null)return;
+      pointer=e.pointerId;base.setPointerCapture(pointer);move(e);
+    });
+    base.addEventListener('pointermove',e=>{
+      if(e.pointerId!==pointer)return;
+      e.preventDefault();e.stopPropagation();move(e);
+    });
+    base.addEventListener('pointerup',release);
+    base.addEventListener('pointercancel',release);
+    base.addEventListener('lostpointercapture',release);
+
+    const stop=()=>{
+      pointer=null;x=0;y=0;
+      fallbackKeys.forEach(key=>window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true})));
+      fallbackKeys.clear();schedule();
+      try{
+        if(typeof gamepadFlight!=='undefined'){gamepadFlight.roll=0;gamepadFlight.pitch=0;}
+      }catch(_){}
+    };
+    const setMobileMode=enabled=>{
+      enabled=Boolean(enabled);
+      if(!enabled)stop();
+      document.body.classList.toggle('isleflight-mobile-mode',enabled);
+      try{localStorage.setItem('isleflight-mobile-mode',enabled?'1':'0')}catch(_){}
+      window.dispatchEvent(new CustomEvent('isleflight-mobile-mode-change',{detail:{enabled}}));
+    };
+    window.isleflightSetMobileMode=setMobileMode;
+    window.isleflightMobileControlsAvailable=true;
+    let enabled=Boolean(window.isleflightIOSApp);
+    try{
+      const saved=localStorage.getItem('isleflight-mobile-mode');
+      if(saved!==null)enabled=saved==='1';
+    }catch(_){}
+    setMobileMode(enabled);
+    toggle.addEventListener('click',()=>setMobileMode(!document.body.classList.contains('isleflight-mobile-mode')));
+    window.addEventListener('blur',stop);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
   };
   install();
 })();
