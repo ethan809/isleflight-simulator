@@ -43,7 +43,30 @@
         background:#102f3feF;border:1px solid #8bd3d1;color:#f5ffff;
         font:750 12px system-ui;box-shadow:0 5px 18px #00192399
       }
-      body.isleflight-mobile-mode #iphoneThrottleControls button:active{
+      body.isleflight-mobile-mode #iphoneFlightExtras{
+        position:fixed;right:max(14px,env(safe-area-inset-right));
+        bottom:calc(136px + env(safe-area-inset-bottom));z-index:9;
+        display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end;
+        max-width:min(58vw,310px);pointer-events:auto
+      }
+      body.isleflight-mobile-mode #iphoneFlightExtras button{
+        min-width:54px;min-height:42px;padding:7px 10px;border-radius:11px;
+        background:#102f3feF;border:1px solid #8bd3d1;color:#f5ffff;
+        font:750 12px system-ui;box-shadow:0 5px 18px #00192399;touch-action:manipulation
+      }
+      body.isleflight-mobile-mode #iphoneFlightExtras .rudder{
+        min-width:48px;font-size:15px
+      }
+      body.isleflight-mobile-mode #iphoneAirspeed{
+        position:fixed;left:max(18px,env(safe-area-inset-left));
+        bottom:calc( min(46vw,196px) + 54px + env(safe-area-inset-bottom));
+        z-index:9;padding:8px 12px;border-radius:10px;
+        color:#efffff;background:#071d2beF;border:1px solid #8bd3d1;
+        box-shadow:0 5px 18px #00192399;font:800 15px ui-monospace,monospace;
+        pointer-events:none;white-space:nowrap
+      }
+      body.isleflight-mobile-mode #iphoneThrottleControls button:active,
+      body.isleflight-mobile-mode #iphoneFlightExtras button:active{
         background:#28788a;transform:scale(.97)
       }
       body.isleflight-mobile-mode .flightbar #rateBtn{
@@ -110,6 +133,54 @@
     throttle.id='iphoneThrottleControls';
     throttle.innerHTML='<button type="button" data-key="s" aria-label="Decrease throttle">− THR</button><button type="button" data-key="w" aria-label="Increase throttle">+ THR</button>';
     document.body.appendChild(throttle);
+
+    // Additional flight controls. Rudder is fed into the same flight model
+    // channel used by physical gamepads; flaps use the simulator's real cycle.
+    const extras=document.createElement('div');
+    extras.id='iphoneFlightExtras';
+    extras.innerHTML='<button type="button" class="rudder" data-rudder="-1" aria-label="Left rudder">◀ RUD</button><button type="button" data-flaps aria-label="Cycle flaps">FLAPS UP</button><button type="button" class="rudder" data-rudder="1" aria-label="Right rudder">RUD ▶</button>';
+    document.body.appendChild(extras);
+    let rudderValue=0;
+    const setRudder=value=>{
+      rudderValue=value;
+      try{if(typeof gamepadFlight!=='undefined')gamepadFlight.rudder=value;}catch(_){}
+    };
+    extras.querySelectorAll('[data-rudder]').forEach(button=>{
+      const value=Number(button.dataset.rudder);
+      const release=()=>{if(rudderValue===value)setRudder(0)};
+      button.addEventListener('pointerdown',e=>{
+        e.preventDefault();e.stopPropagation();button.setPointerCapture(e.pointerId);setRudder(value);
+      });
+      button.addEventListener('pointerup',release);
+      button.addEventListener('pointercancel',release);
+      button.addEventListener('lostpointercapture',release);
+    });
+    const flapButton=extras.querySelector('[data-flaps]');
+    flapButton.addEventListener('click',()=>{
+      try{if(typeof cycleFlaps==='function')cycleFlaps();else document.getElementById('flapBtn')?.click();}catch(_){}
+      updateFlapLabel();
+    });
+    const updateFlapLabel=()=>{
+      try{
+        const names=['UP','TAKEOFF','LAND'];
+        const index=typeof plane!=='undefined'?Math.max(0,Math.min(2,Math.round(plane.flapTarget))):0;
+        flapButton.textContent='FLAPS '+names[index];
+      }catch(_){}
+    };
+
+    const airspeed=document.createElement('div');
+    airspeed.id='iphoneAirspeed';
+    airspeed.textContent='0 KT';
+    document.body.appendChild(airspeed);
+    const updateInstruments=()=>{
+      try{
+        if(typeof plane!=='undefined'&&typeof knots==='function'){
+          airspeed.textContent=knots(plane.speed)+' KT';
+          updateFlapLabel();
+        }
+      }catch(_){}
+    };
+    const instrumentTimer=setInterval(updateInstruments,150);
     const throttleKeys=new Set();
     const pressThrottle=key=>{
       if(throttleKeys.has(key))return;
@@ -215,8 +286,9 @@
       pointer=null;x=0;y=0;
       throttleKeys.forEach(key=>window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true})));
       throttleKeys.clear();
+      setRudder(0);
       fallbackKeys.forEach(key=>window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true})));
-      fallbackKeys.clear();schedule();
+      fallbackKeys.clear();setRudder(0);schedule();
       try{
         if(typeof gamepadFlight!=='undefined'){gamepadFlight.roll=0;gamepadFlight.pitch=0;}
       }catch(_){}
@@ -238,6 +310,7 @@
     setMobileMode(enabled);
     toggle.addEventListener('click',()=>setMobileMode(!document.body.classList.contains('isleflight-mobile-mode')));
     window.addEventListener('blur',stop);
+    window.addEventListener('pagehide',()=>{clearInterval(instrumentTimer);stop()},{once:true});
     document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
   };
   install();
