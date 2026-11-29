@@ -199,22 +199,53 @@ struct FlightWebView: UIViewRepresentable {
                     'background:#0c1829ed;padding:8px;pointer-events:none';
                   document.body.appendChild(panel);
                 }
+                const help = document.querySelector('footer .controls');
+                const touch = document.getElementById('iphoneFlightControls');
                 panel.textContent = 'READY ' + document.readyState + '\n' +
                   'FRAME ' + typeof frame + '\n' +
+                  'AIRCRAFT ' + (document.getElementById('typeBadge')?.textContent ?? '?') + '\n' +
+                  'PC HELP ' + (help && getComputedStyle(help).display === 'none' ? 'HIDDEN' : 'VISIBLE') + '\n' +
+                  'TOUCH ' + (touch && !touch.classList.contains('isCollapsed') ? 'SHOWN' : 'HIDDEN') + '\n' +
                   'HUD ' + (document.getElementById('gsVal')?.textContent ?? '?') + '\n' +
-                  'MOBILE ' + !!document.getElementById('iphoneFlightControls') + '\n' +
-                  'MODE ' + !!document.getElementById('menuMobileMode') + '\n' +
                   'VIEW ' + innerWidth + '×' + innerHeight + ' @' + devicePixelRatio + '\n' +
                   'ZOOM ' + (window.visualViewport?.scale ?? '?') + '\n' +
                   failures.slice(0, 3).join('\n');
               };
               document.addEventListener('DOMContentLoaded', show);
               setInterval(show, 1500);
-              // Exercise the actual renderer during CI, not only the menu.
+
+              // Exercise the same quick-change aircraft selector used in flight.
+              // This catches cases where a new aircraft silently keeps the generic fallback.
               const startFlight = () => {
                 const start = document.getElementById('menuSingle');
-                if (start) start.click();
-                else setTimeout(startFlight, 500);
+                if (!start) { setTimeout(startFlight, 500); return; }
+                start.click();
+                setTimeout(() => {
+                  const mobile = document.getElementById('menuMobileMode');
+                  if (mobile) {
+                    mobile.checked = true;
+                    mobile.dispatchEvent(new Event('change', { bubbles: true }));
+                  }
+                  const openAircraft = () => {
+                    const button = document.getElementById('quickSwapBtn');
+                    const select = document.getElementById('quickFleet');
+                    if (!button || !select) { setTimeout(openAircraft, 500); return; }
+                    button.click();
+                    select.value = 'Concorde';
+                    select.dispatchEvent(new Event('change', { bubbles: true }));
+                    document.getElementById('quickClose')?.click();
+                    const waitForModel = () => {
+                      const badge = document.getElementById('typeBadge')?.textContent || '';
+                      if (badge.includes('CONCORDE') && badge.includes('REAL 3D MESH')) {
+                        document.documentElement.dataset.smokeConcorde = 'ready';
+                      } else if (!badge.includes('MODEL LOAD FAILED')) {
+                        setTimeout(waitForModel, 500);
+                      }
+                    };
+                    setTimeout(waitForModel, 500);
+                  };
+                  openAircraft();
+                }, 2500);
               };
               window.addEventListener('load', () => setTimeout(startFlight, 1500));
             })();
