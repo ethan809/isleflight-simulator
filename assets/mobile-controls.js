@@ -33,6 +33,19 @@
         width:auto!important;max-width:none!important;overflow:visible!important;
         gap:0!important
       }
+      body.isleflight-mobile-mode #iphoneThrottleControls{
+        position:fixed;right:max(14px,env(safe-area-inset-right));
+        bottom:calc(78px + env(safe-area-inset-bottom));z-index:9;
+        display:flex;gap:8px;align-items:center;touch-action:none
+      }
+      body.isleflight-mobile-mode #iphoneThrottleControls button{
+        min-width:58px;min-height:48px;border-radius:12px;
+        background:#102f3feF;border:1px solid #8bd3d1;color:#f5ffff;
+        font:750 12px system-ui;box-shadow:0 5px 18px #00192399
+      }
+      body.isleflight-mobile-mode #iphoneThrottleControls button:active{
+        background:#28788a;transform:scale(.97)
+      }
       body.isleflight-mobile-mode .flightbar #rateBtn{
         display:inline-flex!important;align-items:center;justify-content:center;
         min-width:76px;min-height:46px;padding:10px 13px!important;
@@ -90,6 +103,35 @@
     root.id='iphoneFlightControls';
     root.innerHTML='<div class="yokeBase" role="group" aria-label="Flight yoke. Drag left and right to bank, push forward to lower the nose and pull back to raise it."><div class="yokeRing"></div><div class="yokeKnob"></div><span class="yokeLabel">FLIGHT YOKE</span></div>';
     document.body.appendChild(root);
+
+    // Hold-to-adjust throttle: the simulator already maps W/S to throttle
+    // increase/decrease, so use those same inputs rather than a fake HUD slider.
+    const throttle=document.createElement('div');
+    throttle.id='iphoneThrottleControls';
+    throttle.innerHTML='<button type="button" data-key="s" aria-label="Decrease throttle">− THR</button><button type="button" data-key="w" aria-label="Increase throttle">+ THR</button>';
+    document.body.appendChild(throttle);
+    const throttleKeys=new Set();
+    const pressThrottle=key=>{
+      if(throttleKeys.has(key))return;
+      throttleKeys.add(key);
+      window.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+    };
+    const releaseThrottle=key=>{
+      if(!throttleKeys.has(key))return;
+      throttleKeys.delete(key);
+      window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true}));
+    };
+    throttle.querySelectorAll('button').forEach(button=>{
+      const key=button.dataset.key;
+      button.addEventListener('pointerdown',e=>{
+        e.preventDefault();e.stopPropagation();
+        button.setPointerCapture(e.pointerId);pressThrottle(key);
+      });
+      const release=e=>{if(e&&e.pointerId!==undefined&&!button.hasPointerCapture(e.pointerId))return;releaseThrottle(key)};
+      button.addEventListener('pointerup',release);
+      button.addEventListener('pointercancel',release);
+      button.addEventListener('lostpointercapture',release);
+    });
 
     const toggle=document.createElement('button');
     toggle.id='iphoneControlToggle';toggle.type='button';
@@ -171,6 +213,8 @@
 
     const stop=()=>{
       pointer=null;x=0;y=0;
+      throttleKeys.forEach(key=>window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true})));
+      throttleKeys.clear();
       fallbackKeys.forEach(key=>window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true})));
       fallbackKeys.clear();schedule();
       try{
