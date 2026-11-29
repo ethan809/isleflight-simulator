@@ -13,8 +13,8 @@
   const style = document.createElement('style');
   style.textContent = `
     #iphoneFlightControls.isCollapsed{display:none}
-    #iphoneControlToggle{display:none;position:fixed;right:max(12px,env(safe-area-inset-right));
-      bottom:max(9px,env(safe-area-inset-bottom));z-index:7;pointer-events:auto;
+    #iphoneControlToggle{display:none;position:fixed;left:50%;right:auto;bottom:max(8px,env(safe-area-inset-bottom));
+      transform:translateX(-50%);z-index:7;pointer-events:auto;
       padding:7px 11px;border:1px solid #a8cfcc99;border-radius:9px;
       background:#0b2839dd;color:#efffff;font:700 11px system-ui;
       touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -24,7 +24,22 @@
     body.isleflight-mobile-mode footer .controls,
     body.isleflight-mobile-mode footer #carControlGuide{display:none!important}
     body.isleflight-mobile-mode .toptools .key{display:none!important}
-    #iphoneFlightControls{position:fixed;inset:auto 0 45px;display:flex;
+    /* Keep the flight toolbar and instrument strip clear of the touch surfaces. */
+    body.isleflight-mobile-mode .flightbar{
+      bottom:170px!important;right:12px!important;max-width:calc(100vw - 24px);
+      flex-wrap:wrap;justify-content:flex-end
+    }
+    body.isleflight-mobile-mode footer .hud{
+      position:fixed;left:max(12px,env(safe-area-inset-left));bottom:170px;
+      z-index:4;max-width:calc(100vw - 24px)
+    }
+    body.isleflight-mobile-mode footer .hud>div{padding:0 6px}
+    body.isleflight-mobile-mode footer .hud .number{font-size:16px}
+    @media(max-height:410px){
+      body.isleflight-mobile-mode .flightbar{bottom:155px!important}
+      body.isleflight-mobile-mode footer .hud{bottom:155px}
+    }
+    #iphoneFlightControls{position:fixed;inset:auto 0 max(12px,env(safe-area-inset-bottom));display:flex;
       justify-content:space-between;align-items:flex-end;pointer-events:none;
       padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));
       z-index:5;font:800 11px system-ui;color:white;user-select:none;-webkit-user-select:none}
@@ -47,7 +62,7 @@
       font:800 10px/1.25 system-ui;padding:5px 2px;touch-action:none}
     #iphoneFlightControls .mobileAction.pressed{background:#72d4ca;color:#092632}
     #iphoneFlightControls .mobileAction.brake{border-color:#f5ba85}
-    @media(max-height:410px){#iphoneFlightControls{bottom:30px}
+    @media(max-height:410px){#iphoneFlightControls{bottom:max(12px,env(safe-area-inset-bottom))}
       #iphoneFlightControls .mobilePad{width:100px;height:100px}
       #iphoneFlightControls .mobileKnob{left:29px;top:29px}
       #iphoneFlightControls .mobileActions{grid-template-columns:repeat(3,56px);gap:4px}
@@ -181,8 +196,11 @@
   };
   window.isleflightSetMobileMode = setMobileMode;
   window.isleflightMobileControlsAvailable = true;
-  let initiallyEnabled = false;
-  try { initiallyEnabled = localStorage.getItem('isleflight-mobile-mode') === '1'; } catch {}
+  let initiallyEnabled = Boolean(window.isleflightIOSApp);
+  try {
+    const savedMode = localStorage.getItem('isleflight-mobile-mode');
+    if (savedMode !== null) initiallyEnabled = savedMode === '1';
+  } catch {}
   setMobileMode(initiallyEnabled);
   toggle.addEventListener('click', () => setMobileMode(root.classList.contains('isCollapsed')));
   window.addEventListener('blur', stopInputs);
