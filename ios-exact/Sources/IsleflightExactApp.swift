@@ -127,11 +127,13 @@ struct FlightWebView: UIViewRepresentable {
         let fixedViewport = #"""
         (() => {
           window.isleflightIOSApp = true;
-          // Low graphics is the safe first launch on physical iPhones. The
-          // player can still select another quality in the original menu.
+          // Start iPhone 15-class devices at balanced quality. Preserve an
+          // explicit quality choice, but migrate the old automatic Low default.
           try {
-            if (!localStorage.getItem('isleflight-graphics')) {
-              localStorage.setItem('isleflight-graphics', 'low');
+            const chosen = localStorage.getItem('isleflight-quality-user-choice') === '1';
+            const previous = localStorage.getItem('isleflight-graphics');
+            if (!chosen && (!previous || previous === 'low')) {
+              localStorage.setItem('isleflight-graphics', 'medium');
             }
           } catch (_) {}
           const lockViewport = () => {
