@@ -141,9 +141,19 @@
     extras.innerHTML='<button type="button" class="rudder" data-rudder="-1" aria-label="Left rudder">◀ RUD</button><button type="button" data-flaps aria-label="Cycle flaps">FLAPS UP</button><button type="button" class="rudder" data-rudder="1" aria-label="Right rudder">RUD ▶</button>';
     document.body.appendChild(extras);
     let rudderValue=0;
+    const rudderKeys=new Set();
     const setRudder=value=>{
       rudderValue=value;
-      try{if(typeof gamepadFlight!=='undefined')gamepadFlight.rudder=value;}catch(_){}
+      const wanted=value<0?['z']:value>0?['x']:[];
+      ['z','x'].forEach(key=>{
+        if(wanted.includes(key)&&!rudderKeys.has(key)){
+          rudderKeys.add(key);
+          window.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+        }else if(!wanted.includes(key)&&rudderKeys.has(key)){
+          rudderKeys.delete(key);
+          window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true}));
+        }
+      });
     };
     extras.querySelectorAll('[data-rudder]').forEach(button=>{
       const value=Number(button.dataset.rudder);
@@ -223,32 +233,27 @@
       const t=Math.min(1,(magnitude-dead)/(1-dead));
       return sign*(.72*t+.28*t*t*t);
     };
-    const writeAxes=()=>{
-      try{
-        if(typeof gamepadFlight!=='undefined'){
-          gamepadFlight.roll=x;
-          gamepadFlight.pitch=y;
-        }else{
-          const threshold=.08;
-          const keys=['a','d','arrowup','arrowdown'];
-          const wanted=[];
-          if(x< -threshold)wanted.push('a');
-          if(x>threshold)wanted.push('d');
-          if(y< -threshold)wanted.push('arrowup');
-          if(y>threshold)wanted.push('arrowdown');
-          keys.forEach(key=>{
-            if(wanted.includes(key)&&!fallbackKeys.has(key)){
-              fallbackKeys.add(key);
-              window.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
-            }else if(!wanted.includes(key)&&fallbackKeys.has(key)){
-              fallbackKeys.delete(key);
-              window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true}));
-            }
-          });
-        }
-      }catch(_){}
-    };
+    // Drive the same keyboard input path as the desktop controls. This avoids
+    // gamepad polling overwriting touch axes and makes the yoke affect the
+    // actual flight model on every iPhone.
     const fallbackKeys=new Set();
+    const writeAxes=()=>{
+      const wanted=[];
+      if(x<-.08)wanted.push('a');
+      if(x>.08)wanted.push('d');
+      if(y<-.08)wanted.push('arrowup');
+      if(y>.08)wanted.push('arrowdown');
+      ['a','d','arrowup','arrowdown'].forEach(key=>{
+        if(wanted.includes(key)&&!fallbackKeys.has(key)){
+          fallbackKeys.add(key);
+          window.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
+        }else if(!wanted.includes(key)&&fallbackKeys.has(key)){
+          fallbackKeys.delete(key);
+          window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true}));
+        }
+      });
+    };
+
     const draw=()=>{
       raf=0;
       const radius=Math.max(0,base.clientWidth*.31);
@@ -289,9 +294,8 @@
       setRudder(0);
       fallbackKeys.forEach(key=>window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true})));
       fallbackKeys.clear();setRudder(0);schedule();
-      try{
-        if(typeof gamepadFlight!=='undefined'){gamepadFlight.roll=0;gamepadFlight.pitch=0;}
-      }catch(_){}
+      rudderKeys.forEach(key=>window.dispatchEvent(new KeyboardEvent('keyup',{key,bubbles:true})));
+      rudderKeys.clear();
     };
     const setMobileMode=enabled=>{
       enabled=Boolean(enabled);
