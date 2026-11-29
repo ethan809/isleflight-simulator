@@ -91,7 +91,8 @@ jobs:
             sleep 1
           done
           echo "Full offline HTTP response verified: $HTTP_OK"
-          sleep 35
+          # Allow the on-demand Concorde mesh to download, decode and render.
+          sleep 45
           xcrun simctl io "$SIMULATOR_ID" screenshot "$GITHUB_WORKSPACE/Isleflight-exact-iPhone-preview.png"
           xcrun simctl spawn "$SIMULATOR_ID" log show --style compact --last 5m \
             --predicate 'process == "IsleflightExact"' | grep ISLEFLIGHT | tail -n 50 || true
