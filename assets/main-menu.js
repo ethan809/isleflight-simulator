@@ -18,19 +18,19 @@
     #mainMenu .menuMobileRow input:checked::before{transform:translateX(20px)}
     #mainMenu .menuMobileRow input:focus-visible{outline:2px solid #ffe2a8;outline-offset:3px}
   `;
-  let chosen='medium';
+  const quality={potato:.28,low:.48,medium:.85,high:1};
+  let chosen=window.isleflightIOSApp?'medium':'potato';
   try{
     const stored=localStorage.getItem('isleflight-graphics');
     const manual=localStorage.getItem('isleflight-quality-user-choice')==='1';
     if(window.isleflightIOSApp && !manual && stored==='low'){
       chosen='medium';
       localStorage.setItem('isleflight-graphics','medium');
-    } else if(['low','medium','high'].includes(stored)) chosen=stored;
+    } else if(manual && Object.hasOwn(quality,stored)) chosen=stored;
   }catch{}
-  const quality={low:.60,medium:.85,high:1};
   function setQuality(value){if(!quality[value])return;chosen=value;window.isleflightQuality=value;renderScale=quality[value];try{localStorage.setItem('isleflight-graphics',value)}catch{};document.getElementById('menuQuality').value=value}
   const menu=document.createElement('div');menu.id='mainMenu';menu.setAttribute('role','dialog');menu.setAttribute('aria-modal','true');menu.setAttribute('aria-label','Isleflight main menu');
-  menu.innerHTML=`<div class="menuShell"><section><span class="menuEyebrow">Flight and driving simulator</span><div class="menuLogo">ISLE<br>FLIGHT<span style="color:#efcf92">.</span></div><p class="menuLead">Explore the Highlands, Britain and America from the cockpit or driver's seat. Choose your game mode and graphics quality.</p><div class="menuScene" aria-hidden="true">✈</div><div class="menuFeature">🌍 Open-world flying &nbsp; 🚗 Road driving &nbsp; 👥 P2P co-op</div></section><section class="menuCard"><h2>Ready for departure?</h2><button id="menuSingle" class="menuPrimary">▶ Single Player</button><button id="menuMulti">👥 Multiplayer</button><label for="menuQuality">GRAPHICS QUALITY</label><select id="menuQuality"><option value="low">Low — faster on Chromebooks</option><option value="medium">Medium — balanced</option><option value="high">High — longer view distance</option></select><small>Low uses lower resolution and draws less distant scenery. You can change this whenever you like from Menu. Multiplayer works with a friend by exchanging WebRTC connection codes.</small><a class="menuNative" href="https://github.com/ethan809/isleflight-simulator/actions/workflows/build-ios-exact.yml" target="_blank" rel="noopener noreferrer">📱 iPhone app · original game</a><small>The same browser engine packaged as an offline iPhone app. Download its unsigned IPA from GitHub and sign it with your Apple account to install.</small></section></div>`;
+  menu.innerHTML=`<div class="menuShell"><section><span class="menuEyebrow">Flight and driving simulator</span><div class="menuLogo">ISLE<br>FLIGHT<span style="color:#efcf92">.</span></div><p class="menuLead">Explore the Highlands, Britain and America from the cockpit or driver's seat. Choose your game mode and graphics quality.</p><div class="menuScene" aria-hidden="true">✈</div><div class="menuFeature">🌍 Open-world flying &nbsp; 🚗 Road driving &nbsp; 👥 P2P co-op</div></section><section class="menuCard"><h2>Ready for departure?</h2><button id="menuSingle" class="menuPrimary">▶ Single Player</button><button id="menuMulti">👥 Multiplayer</button><label for="menuQuality">GRAPHICS QUALITY</label><select id="menuQuality"><option value="potato">Potato — fastest</option><option value="low">Low — faster on Chromebooks</option><option value="medium">Medium — balanced</option><option value="high">High — longer view distance</option></select><small>Potato uses the lowest resolution and shortest view distance. You can change this whenever you like from Menu. Multiplayer works with a friend by exchanging WebRTC connection codes.</small><a class="menuNative" href="https://github.com/ethan809/isleflight-simulator/actions/workflows/build-ios-exact.yml" target="_blank" rel="noopener noreferrer">📱 iPhone app · original game</a><small>The same browser engine packaged as an offline iPhone app. Download its unsigned IPA from GitHub and sign it with your Apple account to install.</small></section></div>`;
   document.body.append(menu);
   const mobileRow=document.createElement('label');
   mobileRow.className='menuMobileRow';
