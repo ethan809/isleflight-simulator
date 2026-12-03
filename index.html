@@ -3076,7 +3076,8 @@ function drawPhysicalPanelTextures(g,p){
  g.fillStyle='#6c8c92';g.fillRect(4,166,162,2);
  g.restore();
 }
-const eye={};function centreEye(){if(passenger){const l=cabinLayout();Object.assign(eye,{x:-l.half+.34,y:.80,z:(l.rows%2===0?.5:0)*l.pitch,yaw:-1.50,pitch:-.08});return}Object.assign(eye,{x:spec.kind==='fighter'?0:-.67,y:spec.kind==='fighter'?1.27:1.36,z:spec.kind==='fighter'?-.09:-.65,yaw:0,pitch:spec.kind==='fighter'?-.12:-.075})}centreEye();cockpitReady=true;
+let flightDeck737=null,flightDeckRequest=null;
+const eye={};function centreEye(){if(passenger){const l=cabinLayout();Object.assign(eye,{x:-l.half+.34,y:.80,z:(l.rows%2===0?.5:0)*l.pitch,yaw:-1.50,pitch:-.08});return}if(fleet.value==='Boeing 737'&&flightDeck737){Object.assign(eye,{x:-.515,y:1.22,z:.43,yaw:0,pitch:-.12});return}Object.assign(eye,{x:spec.kind==='fighter'?0:-.67,y:spec.kind==='fighter'?1.27:1.36,z:spec.kind==='fighter'?-.09:-.65,yaw:0,pitch:spec.kind==='fighter'?-.12:-.075})}centreEye();cockpitReady=true;
 let drag=null,cockpitZoom=1;
 canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
 canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(driving){driver.cameraYaw+=dx*.007;driver.cameraPitch=clamp(driver.cameraPitch-dy*.005,-1.25,.65)}else if(onFoot){walker.yaw+=dx*.006;walker.pitch=clamp(walker.pitch-dy*.005,-1.22,1.22)}else if(cockpit){eye.yaw+=dx*.0036;eye.pitch=clamp(eye.pitch-dy*.0036,-1.18,1.18)}else{orbit.yaw+=dx*.008;orbit.elev=clamp(orbit.elev+dy*.006,.045,1.38)}drag=[e.clientX,e.clientY]};
@@ -3853,24 +3854,32 @@ function cockpitDepthRenderer(){
  if(!gl)return null;
  const vs=`precision highp float;attribute vec3 position,colour,normal;attribute vec2 texcoord;attribute float textured;uniform vec3 eye,right,up,forward;uniform vec2 lens;varying vec3 ink,nrm;varying vec2 uv;varying float hasTexture;
  void main(){vec3 d=position-eye;float depth=dot(d,forward);gl_Position=vec4(dot(d,right)*lens.x,dot(d,up)*lens.y,1.00048*depth-.24006,depth);ink=colour;nrm=normal;uv=texcoord;hasTexture=textured;}`;
- const fs=`precision highp float;varying vec3 ink,nrm;varying vec2 uv;varying float hasTexture;uniform sampler2D screens;uniform float evening;
- void main(){vec3 n=normalize(nrm),sun=normalize(vec3(.30,.85,.43));float lit=.83+.22*abs(dot(n,sun));vec3 col=ink*lit;float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);col*=.98+.035*grain;col*=mix(vec3(1.),vec3(.36,.47,.63),max(0.,-evening));if(hasTexture>.5){vec3 panel=texture2D(screens,uv).rgb;col=mix(panel*.96,vec3(.72,.86,.88),.025);}col*=mix(vec3(1.),vec3(1.08,.94,.83),max(0.,evening));gl_FragColor=vec4(col,1.);}`;
+ const fs=`precision highp float;varying vec3 ink,nrm;varying vec2 uv;varying float hasTexture;uniform sampler2D screens,paint;uniform float evening;
+ void main(){vec3 n=normalize(nrm),sun=normalize(vec3(.30,.85,.43));float lit=.83+.22*abs(dot(n,sun));vec3 col=ink*lit;float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);col*=.98+.035*grain;col*=mix(vec3(1.),vec3(.36,.47,.63),max(0.,-evening));if(hasTexture>1.5){col=texture2D(paint,uv).rgb*lit*mix(vec3(1.),vec3(.36,.47,.63),max(0.,-evening));}else if(hasTexture>.5){vec3 panel=texture2D(screens,uv).rgb;col=mix(panel*.96,vec3(.72,.86,.88),.025);}col*=mix(vec3(1.),vec3(1.08,.94,.83),max(0.,evening));gl_FragColor=vec4(col,1.);}`;
  function compile(type,text){const shader=gl.createShader(type);const source=typeof graphicsShaderSource==='function'?graphicsShaderSource(text,type,!!gl.createVertexArray,gl):text;gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error('Cockpit shader: '+gl.getShaderInfoLog(shader));return shader}
  let program;
  try{program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vs));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('Cockpit link')}catch(e){console.warn(e.message);return null}
  const loc={},uni={};for(const name of ['position','colour','normal','texcoord','textured'])loc[name]=gl.getAttribLocation(program,name);
- for(const name of ['eye','right','up','forward','lens','evening','screens'])uni[name]=gl.getUniformLocation(program,name);
+ for(const name of ['eye','right','up','forward','lens','evening','screens','paint'])uni[name]=gl.getUniformLocation(program,name);
  const cache=new WeakMap(),dynamicBuffer=gl.createBuffer(),texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
  for(const property of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,property,gl.LINEAR);
  for(const property of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,property,gl.CLAMP_TO_EDGE);
  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
- let uploadedInstruments=-1,uploadedWidth=0;
+ let uploadedInstruments=-1,uploadedWidth=0,paintImage=null;
+ const donorPaint=gl.createTexture();
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,donorPaint);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([128,128,128,255]));
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+ gl.activeTexture(gl.TEXTURE0);
  function dataFor(mesh){const data=[];
   for(const obj of mesh){const p=obj.pts;if(p.length<3)continue;
    const paint=/^#[0-9a-f]{6}$/i.test(obj.color)?obj.color:'#354650',rgb=[1,3,5].map(k=>parseInt(paint.slice(k,k+2),16)/255);
    const a=p[1].map((n,k)=>n-p[0][k]),b=p[2].map((n,k)=>n-p[0][k]),normal=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len=Math.hypot(...normal)||1;
    for(let j=1;j<p.length-1;j++)for(const index of [0,j,j+1]){const v=p[index],u=(index===1||index===2)?1:0,w=index>=2?1:0;
-    data.push(...v,...rgb,...normal.map(k=>k/len),obj.screen>=0?(5+atlasTile*obj.screen+u*170)/(atlasTile*atlasTiles):0,obj.screen>=0?(5+w*170)/atlasTile:0,obj.screen>=0?1:0);
+    const tu=obj.screen>=0?(5+atlasTile*obj.screen+u*170)/(atlasTile*atlasTiles):obj.uv?.[index*2]??0;
+    const tv=obj.screen>=0?(5+w*170)/atlasTile:obj.uv?.[index*2+1]??0;
+    data.push(...v,...rgb,...normal.map(k=>k/len),tu,tv,obj.screen>=0?1:obj.uv?2:0);
    }
   }
   return new Float32Array(data);
@@ -3880,7 +3889,7 @@ function cockpitDepthRenderer(){
    gl.vertexAttribPointer(loc[name],size,gl.FLOAT,false,48,offset);gl.enableVertexAttribArray(loc[name]);
   }gl.drawArrays(gl.TRIANGLES,0,count);
  }
- return{surface,render(w,h,f,basis,eye,staticMesh,controls,atlas,light){
+ return{surface,render(w,h,f,basis,eye,staticMesh,controls,atlas,light,paint){
   if(gl.isContextLost())throw Error("Cockpit context lost");
   if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}
   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.useProgram(program);
@@ -3891,6 +3900,15 @@ function cockpitDepthRenderer(){
    uploadedInstruments=instrumentRevision;
   }
   gl.uniform1i(uni.screens,0);
+  gl.uniform1i(uni.paint,1);
+  if(paint&&paintImage!==paint){
+   gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,donorPaint);
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,paint);
+   gl.generateMipmap(gl.TEXTURE_2D);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+   paintImage=paint;
+   gl.activeTexture(gl.TEXTURE0);
+  }
   let stored=cache.get(staticMesh);if(!stored){const data=dataFor(staticMesh),buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);stored={buffer,count:data.length/12};cache.set(staticMesh,stored)}bind(stored.buffer,stored.count);
   if(controls.length){const data=dataFor(controls);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STREAM_DRAW);bind(dynamicBuffer,data.length/12)}
   return surface;
@@ -3907,12 +3925,35 @@ if(cockpitDepth){
  visibility.textContent='#interior[hidden] + .cockpit-gpu{display:none}';
  document.head.append(visibility);
 }
+function load737FlightDeck(){
+ if(flightDeckRequest)return;
+ flightDeckRequest=Promise.all([
+  fetch('assets/737-flightdeck.json.gz').then(async response=>{
+   if(!response.ok||!response.body)throw Error('Flight deck download failed');
+   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+  }),
+  new Promise((resolve,reject)=>{
+   const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;
+   image.src='assets/737-flightdeck.webp';
+  })
+ ]).then(([[coordinates,polygons,displays],image])=>{
+  const vertices=[];
+  for(let i=0;i<coordinates.length;i+=3)vertices.push(coordinates.slice(i,i+3));
+  const mesh=polygons.map(([ids,color,uv])=>({pts:ids.map(i=>vertices[i]),color:'#'+color,screen:-1,uv}));
+  for(const [pts,screen] of displays)mesh.push({pts,color:'#09151e',screen});
+  flightDeck737={mesh,image};
+  if(fleet.value==='Boeing 737'&&cockpit&&!passenger)centreEye();
+ }).catch(error=>console.warn('FlightGear flight deck unavailable:',error));
+}
 function drawCabin(w,h,f,basis,p){
- if(cockpitDepth){const staticMesh=passenger?passengerGeometry():spec.kind==='fighter'?jetCabin:modernCabin,controls=passenger?[]:spec.kind==='fighter'?jetControls(p):modernControls(p);
+ const is737=!passenger&&fleet.value==='Boeing 737';
+ if(is737&&!flightDeck737)load737FlightDeck();
+ const flightDeck=is737?flightDeck737:null;
+ if(cockpitDepth){const staticMesh=flightDeck?.mesh||(passenger?passengerGeometry():spec.kind==='fighter'?jetCabin:modernCabin),controls=passenger||flightDeck?[]:spec.kind==='fighter'?jetControls(p):modernControls(p);
   try{
    const scale=Math.max(renderScale,.40)/renderScale;
    if(!atlasScale&&!passenger)instruments(p,p.gear>.95?'DOWN':'UP');
-   cockpitDepth.render(Math.round(w*scale),Math.round(h*scale),f*scale,basis,eye,staticMesh,controls,atlas,daylight.value);
+   cockpitDepth.render(Math.round(w*scale),Math.round(h*scale),f*scale,basis,eye,staticMesh,controls,atlas,daylight.value,flightDeck?.image);
    return;
   }catch(e){cockpitDepth.surface.remove();cockpitDepth=null;console.warn('Depth cockpit renderer fallback:',e.message)}
  }
@@ -3921,7 +3962,7 @@ function drawCabin(w,h,f,basis,p){
  const batch=[],nearClip=.19;
  function cam(v){let a=v[0]-eye.x,b=v[1]-eye.y,c=v[2]-eye.z;return basis.map(axis=>a*axis[0]+b*axis[1]+c*axis[2])}
  function project(v){return [w/2+f*v[0]/v[2],h/2-f*v[1]/v[2]]}
- const pieces=passenger?passengerGeometry():spec.kind==='fighter'?jetCabin.concat(jetControls(p)):modernCabin.concat(modernControls(p));
+ const pieces=flightDeck?.mesh||(passenger?passengerGeometry():spec.kind==='fighter'?jetCabin.concat(jetControls(p)):modernCabin.concat(modernControls(p)));
  for(let obj of pieces){let poly=obj.pts.map(cam),out=[];
  for(let i=0;i<poly.length;i++){let a=poly[i],b=poly[(i+1)%poly.length];if(a[2]>=nearClip)out.push(a);if((a[2]>=nearClip)!==(b[2]>=nearClip)){let t=(nearClip-a[2])/(b[2]-a[2]);out.push(a.map((n,k)=>mix(n,b[k],t)))}}
  if(out.length<3)continue;let points=out.map(project);if(points.every(q=>q[0]<0)||points.every(q=>q[1]<0)||points.every(q=>q[0]>w)||points.every(q=>q[1]>h))continue;
@@ -4133,10 +4174,16 @@ function worldRenderer(preferWebGL2=true){const surface=document.createElement('
  void main(){world=pos+offset;vec3 d=pos+(offset-eye);depth=dot(d,forward);mat=kind;colour=base;float z=(1.000010*depth-1.600008);if(kind>2.9&&kind<4.9)z-=depth*(kind<3.5?.0000011:.0000019);if(kind>4.5&&kind<5.5)z+=depth*.00008;gl_Position=vec4(dot(d,right)*lens.x,dot(d,up)*lens.y+lens.z*depth,z,depth);}`;
  const fs=`precision highp float;
  varying vec3 colour;varying vec3 world;varying float depth;varying float mat;
- uniform vec3 haze,seaTint,eye;uniform float clock,evening,biome;
+ uniform vec3 haze,seaTint,eye;uniform float clock,evening,biome,fast;
  float hash(vec2 p){p=fract(p*vec2(.1031,.11369));p+=dot(p,p.yx+19.19);return fract((p.x+p.y)*p.x);}
  float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y);}
- void main(){vec3 c=colour;vec2 p=world.xz;float near=1.-smoothstep(2500.,14000.,depth);
+ void main(){vec3 c=colour;
+ if(fast>.5){
+  c*=mix(vec3(1.),vec3(1.10,.94,.82),evening);
+  gl_FragColor=vec4(mix(c,haze,smoothstep(750.,18000.,depth)*.88),1.);
+  return;
+ }
+ vec2 p=world.xz;float near=1.-smoothstep(2500.,14000.,depth);
  if(mat>.5&&mat<1.5){
   float valley=noise(p*.00063),moor=noise(p*.0032+vec2(31.,7.)),growth=noise(p*.019),tufts=noise(p*.11),grass=noise(p*1.13);
   float heath=smoothstep(.38,.69,moor*.62+growth*.38),wet=smoothstep(.45,.77,valley);
@@ -4181,7 +4228,7 @@ function worldRenderer(preferWebGL2=true){const surface=document.createElement('
  c*=mix(vec3(1.),vec3(1.10,.94,.82),evening);float visibility=smoothstep(160.,2600.,eye.y);float fog=1.-exp(-max(0.,depth-900.)*mix(.000048,.000017,visibility));gl_FragColor=vec4(mix(c,haze,clamp(fog,0.,mix(.92,.82,visibility))),1.);}`;
  function compile(type,source){const s=gl.createShader(type);gl.shaderSource(s,graphicsShaderSource(source,type,isWebGL2,gl));gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){gl.deleteShader(s);throw Error('Scenery shader')}return s}
  let prog;try{prog=gl.createProgram();gl.attachShader(prog,compile(gl.VERTEX_SHADER,vs));gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,fs));gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error('Scenery link')}catch(e){return isWebGL2?worldRenderer(false):null}
- const attr={},uni={};for(const name of ['pos','base','kind'])attr[name]=gl.getAttribLocation(prog,name);for(const name of ['eye','offset','right','up','forward','lens','haze','seaTint','clock','evening','biome'])uni[name]=gl.getUniformLocation(prog,name);
+ const attr={},uni={};for(const name of ['pos','base','kind'])attr[name]=gl.getAttribLocation(prog,name);for(const name of ['eye','offset','right','up','forward','lens','haze','seaTint','clock','evening','biome','fast'])uni[name]=gl.getUniformLocation(prog,name);
  let cameraState,drawAircraft=null;try{drawAircraft=aircraftRenderer(gl,isWebGL2)}catch(e){}
  // The stable sea is the horizon-matched Canvas gradient and world-anchored
  // wavelets drawn behind the landscape. Keeping the GPU ocean mesh empty
@@ -4189,7 +4236,7 @@ function worldRenderer(preferWebGL2=true){const surface=document.createElement('
  const buffers=new WeakMap(),colours=new Map(),ocean=[];
  let lost=false;surface.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true});surface.addEventListener('webglcontextrestored',()=>{sceneryGPU=worldRenderer()});
  function upload(mesh){const data=[];for(const obj of mesh){const p=obj.points;let col=colours.get(obj.color);if(!col){col=[1,3,5].map(i=>parseInt(obj.color.slice(i,i+2),16)/255);colours.set(obj.color,col)}const mat=obj.material||0;for(let j=1;j<p.length-1;j++)for(const v of [p[0],p[j],p[j+1]])data.push(v[0],v[1],v[2],col[0],col[1],col[2],mat)}const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STATIC_DRAW);const info={buffer,count:data.length/7};buffers.set(mesh,info);return info}
- return{surface,graphicsVersion:isWebGL2?2:1,aircraft:drawAircraft?((mesh,moving,p,vector,damaged)=>drawAircraft(mesh,moving,p,vector,cameraState,damaged)):null,begin(w,h,c,right,up,forward,f,mid,roll,time,r,golden){if(lost)return false;if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.useProgram(prog);const co=Math.cos(roll),sn=Math.sin(roll);cameraState={r:right.map((v,i)=>co*v+sn*up[i]),t:up.map((v,i)=>co*v-sn*right[i]),c,v:forward,l:[2*f/w,2*f/h,1-2*mid/h],golden};gl.uniform3fv(uni.right,cameraState.r);gl.uniform3fv(uni.up,cameraState.t);gl.uniform3fv(uni.forward,forward);gl.uniform3fv(uni.eye,c);gl.uniform3f(uni.lens,2*f/w,2*f/h,1-2*mid/h);gl.uniform3fv(uni.haze,golden?[.89,.75,.62]:[[.72,.81,.82],[.70,.86,.86],[.85,.77,.69],[.71,.80,.82],[.71,.80,.80]][r]);gl.uniform3fv(uni.seaTint,[[.20,.43,.50],[.13,.54,.62],[.27,.48,.51],[.13,.36,.53],[.20,.43,.48]][r]);gl.uniform1f(uni.clock,time%20000);gl.uniform1f(uni.evening,golden?1:0);gl.uniform1f(uni.biome,r);for(const a of Object.values(attr))gl.enableVertexAttribArray(a);this.draw(ocean,c[0],c[2]);return true},
+ return{surface,graphicsVersion:isWebGL2?2:1,aircraft:drawAircraft?((mesh,moving,p,vector,damaged)=>drawAircraft(mesh,moving,p,vector,cameraState,damaged)):null,begin(w,h,c,right,up,forward,f,mid,roll,time,r,golden){if(lost)return false;if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.useProgram(prog);const co=Math.cos(roll),sn=Math.sin(roll);cameraState={r:right.map((v,i)=>co*v+sn*up[i]),t:up.map((v,i)=>co*v-sn*right[i]),c,v:forward,l:[2*f/w,2*f/h,1-2*mid/h],golden};gl.uniform3fv(uni.right,cameraState.r);gl.uniform3fv(uni.up,cameraState.t);gl.uniform3fv(uni.forward,forward);gl.uniform3fv(uni.eye,c);gl.uniform3f(uni.lens,2*f/w,2*f/h,1-2*mid/h);gl.uniform3fv(uni.haze,golden?[.89,.75,.62]:[[.72,.81,.82],[.70,.86,.86],[.85,.77,.69],[.71,.80,.82],[.71,.80,.80]][r]);gl.uniform3fv(uni.seaTint,[[.20,.43,.50],[.13,.54,.62],[.27,.48,.51],[.13,.36,.53],[.20,.43,.48]][r]);gl.uniform1f(uni.clock,time%20000);gl.uniform1f(uni.evening,golden?1:0);gl.uniform1f(uni.biome,r);gl.uniform1f(uni.fast,graphicsCaps()[2]<.35?1:0);for(const a of Object.values(attr))gl.enableVertexAttribArray(a);this.draw(ocean,c[0],c[2]);return true},
  draw(mesh,x=0,z=0,y=0){if(!mesh.length)return;const d=buffers.get(mesh)||upload(mesh);gl.bindBuffer(gl.ARRAY_BUFFER,d.buffer);gl.vertexAttribPointer(attr.pos,3,gl.FLOAT,false,28,0);gl.vertexAttribPointer(attr.base,3,gl.FLOAT,false,28,12);gl.vertexAttribPointer(attr.kind,1,gl.FLOAT,false,28,24);gl.uniform3f(uni.offset,x,y,z);gl.drawArrays(gl.TRIANGLES,0,d.count)}};
 }
 // WebGPU is a genuine second renderer, not a renamed WebGL context. It uses
@@ -4219,6 +4266,10 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let f=fract(p);let u=f*f*(vec2f(3.0)-2.0*
 @fragment fn fragment(in:Vert)->@location(0) vec4f {
  let mat=in.material;let p=in.world.xz;let near=1.0-smoothstep(2500.0,14000.0,in.distance);
  var c=in.color;
+ if(cam.clock.w>.5){
+  c=c*mix(vec3f(1.0),vec3f(1.10,.94,.82),cam.clock.y);
+  return vec4f(mix(c,cam.haze.xyz,smoothstep(750.0,18000.0,in.distance)*.88),1.0);
+ }
  if(mat>0.5&&mat<1.5){
   let valley=noise(p*.00063);let moor=noise(p*.0032+vec2f(31.0,7.0));
   let growth=noise(p*.019);let tufts=noise(p*.11);let grass=noise(p*1.13);
@@ -4302,7 +4353,7 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let f=fract(p);let u=f*f*(vec2f(3.0)-2.0*
    cameraState={r:rr,t:tt,c,v:forward,l:[2*f/w,2*f/h,1-2*mid/h],golden};
    const fog=golden?[.89,.75,.62]:[[.72,.81,.82],[.70,.86,.86],[.85,.77,.69],[.71,.80,.82],[.71,.80,.80]][r];
    const sea=[[.20,.43,.50],[.13,.54,.62],[.27,.48,.51],[.13,.36,.53],[.20,.43,.48]][r];
-   frameData.set([...c,0,...rr,0,...tt,0,...forward,0,2*f/w,2*f/h,1-2*mid/h,0,...fog,0,...sea,0,0,0,0,0,time%20000,golden?1:0,r,0]);
+   frameData.set([...c,0,...rr,0,...tt,0,...forward,0,2*f/w,2*f/h,1-2*mid/h,0,...fog,0,...sea,0,0,0,0,0,time%20000,golden?1:0,r,graphicsCaps()[2]<.35?1:0]);
    drawIndex=0;encoder=device.createCommandEncoder();pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}],depthStencilAttachment:{view:depthTexture.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}});
    pass.setPipeline(pipeline);return true;
   },
@@ -4328,7 +4379,7 @@ function distantColour(color,depth){
 // The GitHub Pages build defaults to a deliberately extreme performance preset.
 // These affect the renderer only; flight dynamics and controls are unchanged.
 let renderScale=.28,renderBudget=1/60,measuredFrames=0;
-const qualityCaps={potato:[.20,.30,.18],low:[.32,.48,.32],medium:[.62,.85,.72],high:[.78,1,1]};
+const qualityCaps={potato:[.16,.27,.15],low:[.32,.48,.32],medium:[.62,.85,.72],high:[.78,1,1]};
 function graphicsCaps(){return qualityCaps[window.isleflightQuality||'potato']||qualityCaps.potato}
 function tuneResolution(ms){const [minimum,maximum]=graphicsCaps();renderBudget=mix(renderBudget,Math.min(ms,.11),.07);if(++measuredFrames<45)return;measuredFrames=0;if(renderBudget>.037)renderScale=Math.max(minimum,renderScale-.075);else if(renderBudget<.019)renderScale=Math.min(maximum,renderScale+.045);renderScale=clamp(renderScale,minimum,maximum)}
 const weatherParticles=Array.from({length:370},()=>[random(),random(),random()]);
@@ -4352,7 +4403,7 @@ function drawWeatherOverlay(w,h,p){
  }
  ctx.restore();
 }
-let lastInstrumentPaint=-Infinity;
+let lastInstrumentPaint=-Infinity,lastHudPaint=-Infinity;
 function render(now){
  const width=Math.max(1,Math.round(canvas.clientWidth*renderScale)),height=Math.max(1,Math.round(canvas.clientHeight*renderScale));if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
  let p=plane;
@@ -4379,12 +4430,13 @@ function render(now){
  }
  let sea=ctx.createLinearGradient(0,horizon,0,height);sea.addColorStop(0,golden?'#e2bea0':['#b8d2d6','#b7dcdd','#dcc7af','#b6cdd1','#b5d1d1'][activeMap]);sea.addColorStop(.37,activeMap===3?'#276886':'#3a8193');sea.addColorStop(1,activeMap===3?'#164e6d':'#164d60');ctx.fillStyle=sea;ctx.fillRect(-extent,horizon,extent*2,extent);
  // World-anchored wavelets maintain perspective as the camera pans.
- ctx.save();ctx.lineCap='round';for(let wave of waveSpecks){
+ const viewFactor=graphicsCaps()[2],potato=viewFactor<.2;
+ if(!potato){ctx.save();ctx.lineCap='round';for(const wave of waveSpecks){
   const a=camera([tiled(wave.x,cx,12400),0,tiled(wave.z,cz,12400)]);if(a[2]<12||a[2]>8500)continue;
   const px=width/2+f*a[0]/a[2],py=mid-f*a[1]/a[2];if(px<-20||px>width+20||py<horizon||py>height)continue;
   const intensity=.12+.3*(.5+.5*Math.sin(trafficTime*1.3+wave.phase));ctx.strokeStyle='rgba(225,246,243,'+intensity.toFixed(3)+')';ctx.lineWidth=clamp(f*.09/a[2],.4,2.2);
   ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px+clamp(f*wave.length/a[2],1,24),py);ctx.stroke();
- }ctx.restore();
+ }ctx.restore()}
  function draw(mesh,transform,ox=0,oz=0,oy=0){let batch=[];for(let obj of mesh){let q=obj.points.map(v=>camera(transform?transform(v):ox||oz||oy?[v[0]+ox,v[1]+oy,v[2]+oz]:v));if(q.every(v=>v[2]<1))continue;let out=[];for(let i=0;i<q.length;i++){let a=q[i],b=q[(i+1)%q.length];if(a[2]>=1)out.push(a);if((a[2]>=1)!==(b[2]>=1)){let t=(1-a[2])/(b[2]-a[2]);out.push([mix(a[0],b[0],t),mix(a[1],b[1],t),1])}}
  if(out.length<3)continue;let poly=out.map(([x,y,z])=>[width/2+f*x/z,mid-f*y/z]);if(!cockpit&&(poly.every(a=>a[0]<0)||poly.every(a=>a[0]>width)||poly.every(a=>a[1]<0)||poly.every(a=>a[1]>height)))continue;
  batch.push([out.reduce((n,v)=>n+v[2],0)/out.length-(obj.texture ? 20 : 0),poly,obj.color,obj.texture,obj.uv])}
@@ -4400,9 +4452,9 @@ function render(now){
   }
   if(q.length!==4)continue;const [a,b,,d]=q,det=(b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]);if(det<=0)continue;ctx.save();ctx.transform((b[0]-a[0])/tex.width,(b[1]-a[1])/tex.width,(d[0]-a[0])/tex.height,(d[1]-a[1])/tex.height,a[0],a[1]);ctx.drawImage(tex,0,0);ctx.restore();continue}
   ctx.beginPath();ctx.moveTo(...q[0]);for(let i=1;i<q.length;i++)ctx.lineTo(...q[i]);ctx.closePath();ctx.fillStyle=transform?c:distantColour(c,depth);ctx.fill();if(transform&&c.startsWith("#")){ctx.strokeStyle=c;ctx.lineWidth=.42;ctx.stroke()}}}
- const viewFactor=graphicsCaps()[2],cloudRange=23000*Math.sqrt(viewFactor);
+ const cloudRange=23000*Math.sqrt(viewFactor);
  const cloudMargin=Math.abs(Math.sin(roll))*Math.hypot(width,height);
- for(let i=0;i<clouds.length;i+=viewFactor<.35?2:1){
+ for(let i=0;i<clouds.length;i+=potato?4:viewFactor<.35?2:1){
   const cloud=clouds[i],[x,y,z]=camera([tiled(cloud[0]+trafficTime*1.8,cx,46000),cloud[1],tiled(cloud[2],cz,46000)]);
   if(z<300||z>=cloudRange)continue;
   const opacity=clamp((cloudRange-Math.hypot(x,z))/4600,0,.89);
@@ -4420,7 +4472,7 @@ function render(now){
  const distantTownVisibility=clamp(30000+Math.max(0,cy)*85,30000,95000)*viewFactor;
  const terrainRange=activeMap===0?highlandVisibility:55000*viewFactor;
  const visibleIslands=regionalIslands[activeMap].map(i=>({i,dist:Math.hypot(cx-i.x,cz-i.z)})).filter(({dist,i})=>dist<terrainRange+Math.max(i.rx,i.rz)).sort((a,b)=>b.dist-a.dist);
- for(const {i,dist} of visibleIslands){if(dist>15000&&camera([i.x,550,i.z])[2]<-Math.max(i.rx,i.rz)*1.4)continue;groupDraw(dist<i.rx+(gpuActive?15500:4000)?i.land:i.far);if(dist<i.rx+8000)groupDraw(i.decor)}
+ for(const {i,dist} of visibleIslands){if(dist>15000&&camera([i.x,550,i.z])[2]<-Math.max(i.rx,i.rz)*1.4)continue;const close=dist<i.rx+(gpuActive?15500:4000)&&(!potato||cy<1800);groupDraw(close||!i.far.length?i.land:i.far);if(dist<i.rx+8000&&(!potato||cy<1300))groupDraw(i.decor)}
  const localFields=regionalFields[activeMap].map(field=>({field,d:Math.hypot(cx-field.x,cz-field.z)})).filter(o=>o.d<15500*viewFactor).sort((a,b)=>b.d-a.d);
  for(const {field,d} of localFields){if(d>2100&&camera([field.x,field.elevation,field.z])[2]<-1650)continue;groupDraw(d<(gpuActive?3500:1750)?field.mesh:d<6000?field.medium:field.far,field.x,field.z,field.elevation)}
  for(const g of scenicGroups[activeMap]){
@@ -4481,7 +4533,7 @@ function render(now){
    ctx.fillStyle='#ffe3a1';ctx.beginPath();ctx.arc(px,py,2.5,0,tau);ctx.fill();
   }ctx.restore();}
  for(const t of rotors){if(t.region!==activeMap||Math.hypot(t.x-cx,t.z-cz)>4200*Math.sqrt(viewFactor))continue;let blades=[];for(let j=0;j<3;j++){const a=t.phase+trafficTime*.68+tau*j/3;const tip=(r,dx)=>[t.x+r*Math.cos(a)-dx*Math.sin(a),t.y+r*Math.sin(a)+dx*Math.cos(a),t.z+1.2];blades.push({points:[tip(1,-.5),tip(6,-1.2),tip(22,-.2),tip(22,.3),tip(6,1.2)],color:'#e6e8de'})}draw(blades)}
- for(const car of civilianCars){const r=car.route;if(r.region!==activeMap)continue;
+ if((!potato||driving)&&cy<terrainHeight(cx,cz,activeMap)+1200)for(const car of civilianCars){const r=car.route;if(r.region!==activeMap)continue;
   const {x,z,heading}=sampleCar(car,trafficTime);if(Math.hypot(x-cx,z-cz)>2300*Math.sqrt(viewFactor)||camera([x,cy,z])[2]<-8)continue;const y=terrainHeight(x,z,activeMap)+.45,cs=Math.cos(heading),sn=Math.sin(heading);
   draw(car.model,([lx,ly,lz])=>[x+lx*cs+lz*sn,y+ly,z+lz*cs-lx*sn]);
  }
@@ -4493,7 +4545,7 @@ function render(now){
  if(typeof drawPeerVehicles==='function')drawPeerVehicles(draw,camera,cx,cz);
  // Parked aircraft and moving service traffic make the geolocated English
  // hubs feel active. Their wheels rest above the flat airport terrain.
- if(activeMap===4)for(const f of englandFields){
+ if(activeMap===4&&!potato)for(const f of englandFields){
   if(Math.hypot(f.x-p.x,f.z-p.z)>2950)continue;
   const hub=['EGKK','EGLL','EGCC','EGBB','EGSS','EGGW','EGNX'].includes(f.code);
   for(let j=0;j<(hub?6:2);j++){
@@ -4528,7 +4580,7 @@ function render(now){
   const half=delta?[[0,L*.50],[S*.035,L*.32],[S*.13,L*.14],[S*.47,-L*.15],[S*.49,-L*.27],[S*.10,-L*.22],[S*.06,-L*.41],[S*.14,-L*.45],[0,-L*.47]]:
    [[0,L*.5],[S*.045,L*.34],[S*.10,L*.18],[S*.46,-L*.04],[S*.49,-L*.105],[S*.13,-L*.075],[S*.075,-L*.34],[S*.20,-L*.43],[S*.20,-L*.47],[0,-L*.45]];
   const outline=half.concat(half.slice(1,-1).reverse().map(([x,z])=>[-x,z]));
-  ctx.save();ctx.filter='blur('+clamp(3+agl*.045,3,12)+'px)';
+  ctx.save();if(!potato)ctx.filter='blur('+clamp(3+agl*.045,3,12)+'px)';
   draw([{points:outline.map(([x,z])=>[x,0,z]),color:'rgba(19,33,35,'+(clamp(.25-agl*.0010,.06,.25)).toFixed(3)+')'}],v=>{
    const a=aircraft(v),gx=a[0]-2-agl*.12,gz=a[2]-3-agl*.24;
    return[gx,terrainHeight(gx,gz,activeMap)+.40,gz]});
@@ -4568,6 +4620,8 @@ function render(now){
   lastInstrumentPaint=now;
  }
  if(cockpit)drawCabin(width,height,f,basis,p);
+ if(now-lastHudPaint<50)return;
+ lastHudPaint=now;
  gsVal.textContent=knots(p.groundSpeed||0);const indicated=indicatedSpeed(p);spd.textContent=knots(indicated);alt.textContent=Math.round(Math.max(0,p.y)*3.28084).toLocaleString('en-GB');hdg.textContent=String((Math.round(p.heading*360/tau)%360+360)%360).padStart(3,'0')+'°';
  thrust.textContent=Math.round(p.throttle*100)+'%';
  let msg=p.ditching?'WATER IMPACT · Aircraft sinking · R to restart':p.stop?p.stop+' · R to restart':p.landing&&!p.air?p.landing+(p.speed>1?' · Idle + Space to brake':' · Stopped'):!p.air?(indicated<rotateSpeed()?'W increases throttle · Rotate at '+knots(rotateSpeed())+' kt':'Hold ↓ to rotate'):p.landing&&p.arrived?p.landing:p.stallMargin<3?'Low speed · add thrust':p.vs<-.5&&p.y<45?(p.gear<.999?'Check landing gear':'Aim '+knots(landingSpeed())+' kt with landing flaps · flare gently'):'';

@@ -86,3 +86,15 @@ mid-size-suv.glb, mid-engine-supercar.glb
   These are genuine author-created meshes, decoded from meshopt-compressed
   glTF GLB files and rescaled for the in-game drivable cars.
   No Toyota logos or Toyota-built car meshes are included.
+
+737-flightdeck.json.gz and 737-flightdeck.webp (Boeing 737 pilot view)
+  Original: soitanen/737-800 FlightGear aircraft contributors (GPL-2.0).
+  Preferred source, pinned to the donor revision:
+  https://github.com/soitanen/737-800/tree/5faef486500aba227804b59b014faf9619e3a18d/Models
+  Inputs: cockpit.ac, flightdesk.ac, pedestal.ac, 737-panel.png,
+  OH-PANEL.png, cent-panel.png and du-panel.png in that directory.
+  The supplied convert-737-cockpit.py moves components into a common
+  coordinate system, removes some small dial geometry, resizes and packs
+  textures, and adds five live-screen mounting surfaces for Isleflight.
+  Run: python convert-737-cockpit.py SOURCE_DIR 737-flightdeck.json.gz
+  A copy of GPL-2.0 is provided in LICENSE-GPL-2.0.txt.
