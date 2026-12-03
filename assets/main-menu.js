@@ -66,3 +66,60 @@
   document.getElementById('menuMulti').onclick=()=>{closeMenu();document.getElementById('peerButton')?.click()};
   document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!menu.hidden){closeMenu();event.stopPropagation()}else if(event.key==='Escape'&&document.getElementById('peerPanel')?.hidden){openMenu();event.stopPropagation()}},true);
 })();
+
+
+(() => {
+  if (location.protocol !== 'https:') return;
+  const sessionKey = 'isleflight-menu-unlocked';
+  try {
+    if (sessionStorage.getItem(sessionKey) === 'yes') return;
+  } catch {}
+
+  const login = document.createElement('dialog');
+  login.setAttribute('aria-labelledby', 'isleflight-login-title');
+  login.innerHTML = `
+    <style>
+      #isleflight-login { box-sizing:border-box; width:min(21rem,calc(100% - 2rem)); padding:1.5rem; border:1px solid #536572; border-radius:10px; background:#142432; color:#fff; }
+      #isleflight-login::backdrop { background:#0c1620; }
+      #isleflight-login form { display:grid; gap:.8rem; }
+      #isleflight-login h2 { margin:0 0 .25rem; font-size:1.25rem; }
+      #isleflight-login label { display:grid; gap:.3rem; }
+      #isleflight-login input,#isleflight-login button { box-sizing:border-box; width:100%; min-height:2.65rem; padding:.45rem .65rem; border-radius:5px; font:inherit; }
+      #isleflight-login input { background:#fff; color:#0c1620; border:1px solid #8195a3; }
+      #isleflight-login button { background:#b8e0f7; color:#0c1620; border:0; font-weight:700; cursor:pointer; }
+      #isleflight-login p { margin:0; color:#ffd1ca; }
+    </style>
+    <form>
+      <h2 id="isleflight-login-title">Isleflight login</h2>
+      <label>Username<input name="username" autocomplete="username" required autofocus></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <p role="alert" hidden></p>
+      <button type="submit">Log in</button>
+    </form>`;
+  login.id = 'isleflight-login';
+  login.addEventListener('cancel', event => event.preventDefault());
+  for (const type of ['keydown', 'keyup', 'keypress']) {
+    login.addEventListener(type, event => event.stopPropagation());
+  }
+  const form = login.querySelector('form');
+  const feedback = login.querySelector('[role="alert"]');
+  const password = form.elements.password;
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const credentials = form.elements.username.value.trim().toLowerCase() + ':' + password.value;
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credentials));
+    const hash = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+    if (hash !== '8e788d9359fa1b599a7791fa454a361ef65956e1be4f4f737371b7017e582de7') {
+      feedback.textContent = 'Incorrect username or password.';
+      feedback.hidden = false;
+      password.select();
+      return;
+    }
+    try { sessionStorage.setItem(sessionKey, 'yes'); } catch {}
+    login.close();
+    login.remove();
+    document.querySelector('#menuSingle')?.focus();
+  });
+  document.body.append(login);
+  login.showModal();
+})();
