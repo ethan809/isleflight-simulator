@@ -86,17 +86,17 @@ function thrustAt(speed,density){
  const lapse=spec.kind==='prop'?1/(1+Math.pow(speed/66,1.7)):1-.28*clamp(speed/spec.maxSpeed,0,1);
  return spec.acceleration*lapse*Math.pow(density,.66);
 }
-function aero(p,density){
- const gamma=Math.asin(clamp(p.vs/Math.max(1,p.speed),-.94,.94));
+function aero(p,density,speed=p.speed){
+ const gamma=Math.atan2(p.vs,Math.sqrt(Math.max(0,speed*speed-p.vs*p.vs)));
  const alpha=clamp(p.pitch-gamma,-1.35,1.35);
  const clZero=.30+.37*p.flap,clMax=spec.maxLift+.36*p.flap;
  const stallAngle=(clMax-clZero)/spec.liftSlope;
  const liftLimit=clamp((Math.abs(alpha)-stallAngle)/.24,0,1);
  const wingFactor=.76+.24*(p.wingL+p.wingR)/200;
- const pressureRatio=density*(p.speed/spec.stall)**2/spec.maxLift;
+ const pressureRatio=density*(speed/spec.stall)**2/spec.maxLift;
  const cl=clamp(clZero+spec.liftSlope*alpha,-1.05,clMax)*(1-.78*liftLimit*liftLimit);
- const liftG=cl*pressureRatio*wingFactor;
- const groundEffect=clamp(1-Math.max(0,p.y-(p.terrain||0))/(spec.span*.32),0,1)**2;
+ const groundEffect=clamp(1-Math.max(0,p.y-(p.terrain??0))/(spec.span*.32),0,1)**2;
+ const liftG=cl*pressureRatio*wingFactor*(1+.10*groundEffect);
  const cd=spec.drag+.021*p.gear+.043*p.flap**2+.32*liftLimit*liftLimit+spec.induced*cl*cl*(1-.35*groundEffect);
  return {gamma,alpha,stallAngle,liftLimit,liftG,drag:9.81*pressureRatio*cd};
 }
@@ -2726,7 +2726,9 @@ function step(dt){let p=plane;
  if(p.ditching){p.sinkTime+=dt;p.y-=dt*(1.8+Math.min(12,p.sinkTime*1.15));p.speed*=Math.exp(-dt*.65);p.z+=Math.cos(p.heading)*p.speed*dt;p.x+=Math.sin(p.heading)*p.speed*dt;p.pitch=clamp(p.pitch-dt*.035,-.27,.3);p.bank*=Math.exp(-dt*.42);p.damageNote='Water impact · sinking';return}
  if(p.stop)return;p.hitGrace=Math.max(0,p.hitGrace-dt);
  if(p.skid){const paved=regionalFields[activeMap].find(f=>onPavement(p,f));p.y=paved?paved.elevation:terrainHeight(p.x,p.z,activeMap);p.speed=Math.max(0,p.speed-(4.1+(p.crashed?2.9:0)+Number(keys.has(' ')||gamepadFlight.brake)*2.6)*dt);p.x+=Math.sin(p.heading)*p.speed*dt;p.z+=Math.cos(p.heading)*p.speed*dt;p.pitch=mix(p.pitch,p.crashed?-.085:-.026,dt*2);p.bank=mix(p.bank,-.08,dt);p.gear=Math.max(0,p.gear-dt*.7);p.groundSpeed=p.speed;if(p.speed<.1)p.stop='Aircraft stopped · '+p.damageNote;return}
- updateTraffic(p,dt);p.terrain=p.air?terrainHeight(p.x,p.z,activeMap):0;const wind=windVector(p,trafficTime);p.windX=wind[0];p.windZ=wind[1];p.rudder=mix(p.rudder,clamp(Number(keys.has('x'))-Number(keys.has('z'))+gamepadFlight.rudder,-1,1),1-Math.exp(-4*dt));p.gear+=clamp(p.gearTarget-p.gear,-dt*.44,dt*.44);const turn=clamp(Number(keys.has('d'))-Number(keys.has('a'))+gamepadFlight.roll,-1,1);
+ updateTraffic(p,dt);
+ const fields=regionalFields[activeMap],fieldBelow=fields.find(f=>onPavement(p,f));
+ p.terrain=fieldBelow?fieldBelow.elevation:terrainHeight(p.x,p.z,activeMap);const wind=windVector(p,trafficTime);p.windX=wind[0];p.windZ=wind[1];p.rudder=mix(p.rudder,clamp(Number(keys.has('x'))-Number(keys.has('z'))+gamepadFlight.rudder,-1,1),1-Math.exp(-4*dt));p.gear+=clamp(p.gearTarget-p.gear,-dt*.44,dt*.44);const turn=clamp(Number(keys.has('d'))-Number(keys.has('a'))+gamepadFlight.roll,-1,1);
  const elevator=clamp(Number(keys.has('arrowdown'))-Number(keys.has('arrowup'))+gamepadFlight.pitch,-1,1);
  p.throttle=clamp(p.throttle+((Number(keys.has('w'))-Number(keys.has('s')))*.38+gamepadFlight.throttle*.60)*dt,0,1);
  p.flap+=clamp(p.flapTarget*.5-p.flap,-dt*.32,dt*.32);
@@ -2734,19 +2736,20 @@ function step(dt){let p=plane;
  p.power=mix(p.power,p.throttle*(.45+.55*p.engineHP/100),1-Math.exp(-dt/spec.spool));
  if(spec.kind==='prop')p.propPhase=(p.propPhase+dt*(5+46*p.power))%tau;
  if(!p.air){
-  const relative=Math.max(0,p.speed-p.windX*Math.sin(p.heading)-p.windZ*Math.cos(p.heading)),a=aero({...p,speed:relative},density),brake=keys.has(' ')||gamepadFlight.brake?spec.brakes:0;
-  const groundDrag=spec.drag*9.81*density*(p.speed/spec.stall)**2/spec.maxLift;
-  p.speed=clamp(p.speed+(maxThrust*p.power-.43-groundDrag-brake)*dt,0,spec.maxSpeed);
+  const relative=Math.max(0,p.speed-p.windX*Math.sin(p.heading)-p.windZ*Math.cos(p.heading)),a=aero(p,density,relative),brake=keys.has(' ')||gamepadFlight.brake?spec.brakes:0;
+  const wheelWeight=clamp(1-a.liftG,0,1);
+  const rolling=.20*wheelWeight,braking=brake*wheelWeight;
+  p.speed=clamp(p.speed+(thrustAt(relative,density)*p.power-rolling-a.drag-braking)*dt,0,spec.maxSpeed);
   p.heading+=clamp(turn+p.rudder*.70,-1,1)*clamp(p.speed/10,0,1)*clamp(14/Math.max(14,p.speed),.23,1)*.55*dt;
   const rotate=rotateSpeed()/Math.sqrt(density);
   const noseTarget=relative>.82*rotate?Math.max(0,elevator)*.17:0;
   p.pitch=mix(p.pitch,noseTarget,1-Math.exp(-dt/(spec.pitchLag+.28)));
   if(relative>=rotate*.94&&p.pitch>.067&&a.liftG>1.01){
    p.air=true;p.speed=relative;p.grip=1;p.arrived=false;p.landing='';
-   p.y+=Math.abs(spec.mainZ)*Math.sin(p.pitch)+.035;p.vs=Math.max(1,p.speed*.018);
+   p.y+=Math.abs(spec.mainZ)*Math.sin(p.pitch)+.035;p.vs=0;
   }
  }else{
-  const loaded=clamp(p.wheelLoad/8,0,1),nose=clamp(p.noseLoad/3,0,1);
+  const loaded=clamp((p.wheelLoad+p.noseLoad)/8,0,1),nose=clamp(p.noseLoad/3,0,1);
   const rollKey=spec.kind==='fighter'&&!p.arrived?Number(keys.has('q'))-Number(keys.has('e')):0;
   const qRatio=clamp((p.speed*Math.sqrt(density)/spec.stall)**2,.12,3.6);
   const controlAuthority=clamp(qRatio*.7,.18,1.12)*(p.stalled?.43:1);
@@ -2759,8 +2762,8 @@ function step(dt){let p=plane;
   p.rollRate=mix(p.rollRate,rateTarget,1-Math.exp(-dt/spec.rollLag));
   p.bank=wrapAngle(p.bank+p.rollRate*dt);
   const authority=clamp(.26+.62*qRatio,.25,1.08)*(p.stalled?.48:1);
-  p.pitchRate=mix(p.pitchRate,elevator*spec.pitchRate*authority,1-Math.exp(-dt/spec.pitchLag));
-  p.pitch=clamp(p.pitch+(p.pitchRate-loaded*.085+nose*.09-(p.stalled?.11:0))*dt,-spec.maxPitch,spec.maxPitch);
+  p.pitchRate=mix(p.pitchRate,elevator*spec.pitchRate*authority*(1-.7*loaded),1-Math.exp(-dt/spec.pitchLag));
+  p.pitch=clamp(p.pitch+(p.pitchRate+loaded*(.04-p.pitch)*1.7+nose*(.025-p.pitch)*1.2-(p.stalled?.11:0))*dt,-spec.maxPitch,spec.maxPitch);
   const a=aero(p,density);
   const stallIAS=referenceSpeed(p.flap)/Math.sqrt(Math.max(.35,Math.cos(p.bank)));
   p.stallMargin=p.speed*Math.sqrt(density)-stallIAS;
@@ -2773,23 +2776,23 @@ function step(dt){let p=plane;
   if(liftG>spec.maxLoad*.93&&p.hitGrace<=0)damage(p,liftG>spec.maxLoad*.98?'wingL':'health',Math.max(4,(liftG-spec.maxLoad*.8)*9),'Excessive G load');
   if(p.speed>spec.maxSpeed*.97&&p.hitGrace<=0)damage(p,'health',2,'Overspeed stress');
   if(p.gear>.4&&p.speed>spec.stall*2.6&&p.hitGrace<=0)damage(p,'gearHP',6,'Landing gear overspeed');
-  const tangential=maxThrust*p.power-a.drag-9.81*sinPath-(keys.has(' ')||gamepadFlight.brake?spec.brakes*loaded:0);
-  const verticalLift=liftG*Math.cos(p.bank);
-  p.heading+=(-9.81*liftG*Math.sin(p.bank)/Math.max(15,p.speed*cosPath)+turn*nose*.16*clamp(p.speed/14,0,1)+damageYaw*.024+p.rudder*.16*controlAuthority)*dt;
-  p.speed=clamp(p.speed+tangential*dt,0,spec.maxSpeed);
-  // Vertical motion follows gravity even when virtually all forward speed is gone.
-  // The old flight-path projection could leave an aircraft hanging in a slow fall.
-  const thrustVertical=maxThrust*p.power*Math.sin(p.pitch);
-  const airAccel=9.81*(verticalLift-1)+thrustVertical-.014*p.vs+gust*1.7;
-  if(p.speed*Math.sqrt(density)<referenceSpeed(p.flap)*.72&&p.y>4){
+  const braking=(keys.has(' ')||gamepadFlight.brake?spec.brakes:0)*loaded;
+  const lift=9.81*liftG*Math.cos(p.bank);
+  const thrust=maxThrust*p.power;
+  let forwardSpeed=Math.sqrt(Math.max(0,p.speed*p.speed-p.vs*p.vs));
+  p.heading+=(-9.81*liftG*Math.sin(p.bank)/Math.max(15,forwardSpeed)+turn*nose*.16*clamp(p.speed/14,0,1)+damageYaw*.024+p.rudder*.16*controlAuthority)*dt;
+  // Resolve lift perpendicular to the flight path and thrust along the nose.
+  // Gravity and the landing gear act directly on the vertical velocity.
+  const forwardAccel=thrust*Math.cos(p.pitch)-a.drag*cosPath-lift*sinPath-braking-.20*loaded;
+  const airAccel=lift*cosPath-a.drag*sinPath+thrust*Math.sin(p.pitch)-9.81+gust*1.7;
+  if(p.speed*Math.sqrt(density)<referenceSpeed(p.flap)*.72&&p.y-p.terrain>4&&!p.arrived){
    p.stalled=true;
    p.pitchRate-=dt*.055;
   }
 
   // Independent main and nose struts compress against the runway. Both release
   // when their wheels leave the surface, so the aircraft can rebound or fly off.
-  const fieldBelow=regionalFields[activeMap].find(f=>onPavement(p,f));
-  const surfaceY=fieldBelow?fieldBelow.elevation:terrainHeight(p.x,p.z,activeMap);
+  const surfaceY=p.terrain;
   const mainCentre=p.y-surfaceY+spec.mainZ*Math.sin(p.pitch),rollOffset=spec.gearTrack*Math.sin(p.bank),leftGap=mainCentre-rollOffset,rightGap=mainCentre+rollOffset,mainGap=Math.min(leftGap,rightGap);
   const noseGap=p.y-surfaceY+spec.noseZ*Math.sin(p.pitch);
   const touching=mainGap<=0||noseGap<=0;
@@ -2804,31 +2807,37 @@ function step(dt){let p=plane;
   if(touching&&!runway){damage(p,'gearHP',65,'Off-field landing');compressAirframe(p,'belly',.32);compressAirframe(p,'nose',clamp(p.speed/440,.08,.55));skid(p,'Off-field slide');return}
   if(touching&&p.gear<.999){damage(p,'engineHP',52,'Nacelle scrape');compressAirframe(p,'belly',.56);compressAirframe(p,'engine',.45);skid(p,'Belly landing · fuselage scraped');return}
   if(touching&&Math.abs(p.bank)>.13)damage(p,p.bank>0?'wingL':'wingR',48,'Wingtip strike');
-  if(touching&&(Math.abs(Math.sin(p.heading))>.12||Math.abs(p.groundVX)>5.5))damage(p,'gearHP',35,'Side-loaded gear');
+  if(touching&&Math.abs(p.groundVX||0)>Math.max(5.5,(p.groundSpeed||0)*.12))damage(p,'gearHP',35,'Side-loaded gear');
   if(touching&&p.pitch>.18)damage(p,'health',22,'Tail scrape');
   if(touching&&!p.arrived&&noseGap<=0&&mainGap>.06)damage(p,'gearHP',45,'Nose gear strike');
   if(touching&&!p.wheelLoad&&!p.noseLoad){
    const touchdownIAS=p.speed*Math.sqrt(density);
-   if(touchdownIAS>landingSpeed()*1.16||p.flap<.38){
-    damage(p,'gearHP',touchdownIAS>landingSpeed()*1.4?28:11,'Excessive touchdown speed');
-    p.vs=Math.max(2.5,Math.abs(p.vs)*.48+1.1);p.y+=.28;p.landing='TOO FAST · Bounce! Slow to '+knots(landingSpeed())+' kt and set flaps';
-    p.arrived=false;p.wheelLoad=p.noseLoad=0;return;
-   }
+   if(touchdownIAS>landingSpeed()*1.25)damage(p,'gearHP',11,'Excessive touchdown speed');
    if(p.vs< -4.1)damage(p,'gearHP',(-p.vs-2)*12,'Hard touchdown');
    if(p.gearHP<25){skid(p,'Landing gear collapsed');return}
    p.impact=Math.max(p.impact,-p.vs);p.arrived=true;
   }
-  const spring=(gap)=>gap<=0?Math.max(0,-gap*54-1.4*p.vs):0,left=spring(leftGap),rightLoad=spring(rightGap);p.wheelLoad=left+rightLoad;p.rollRate+=(rightLoad-left)*.15*dt;
-  p.noseLoad=noseGap<=0?Math.max(0,-noseGap*38-1.4*p.vs):0;
+  const mainPitchSpeed=spec.mainZ*Math.cos(p.pitch)*p.pitchRate;
+  const rollSpeed=spec.gearTrack*Math.cos(p.bank)*p.rollRate;
+  const spring=(gap,velocity,stiffness,damping)=>gap<=0?clamp(-gap*stiffness-damping*velocity,0,60):0;
+  const left=spring(leftGap,p.vs+mainPitchSpeed-rollSpeed,54,4.5);
+  const right=spring(rightGap,p.vs+mainPitchSpeed+rollSpeed,54,4.5);
+  p.wheelLoad=left+right;
+  p.rollRate+=(right-left)*.15*dt;
+  p.noseLoad=spring(noseGap,p.vs+spec.noseZ*Math.cos(p.pitch)*p.pitchRate,38,5);
+  forwardSpeed=Math.max(0,forwardSpeed+forwardAccel*dt);
   // Low-energy stalls lose effective lift and introduce a gentle lateral wing drop.
   if(p.stalled&&p.y>10){p.rollRate+=Math.sin(trafficTime*3.7)*dt*.13;p.bank=wrapAngle(p.bank+p.rollRate*dt*.18)}
-  p.vs+=(airAccel+p.wheelLoad+p.noseLoad)*dt;p.y+=p.vs*dt;
+  p.vs+=(airAccel+p.wheelLoad+p.noseLoad)*dt;
+  p.speed=Math.hypot(forwardSpeed,p.vs);
+  if(p.speed>spec.maxSpeed){p.vs*=spec.maxSpeed/p.speed;p.speed=spec.maxSpeed}
+  p.y+=p.vs*dt;
   if(p.arrived){
    if(p.y-surfaceY>8&&p.vs>0){p.arrived=false;p.landing='';p.impact=0}
    else if(!touching)p.landing='Airborne again · steady the pitch';
    else if(noseGap>.025)p.landing='Main wheels · ease the nose down';
    else p.landing='Rollout · steer, idle thrust and brake';
-   if(touching&&p.speed<.4&&Math.abs(p.vs)<.25&&noseGap<.04){
+   if(touching&&p.speed<.4&&Math.abs(p.vs)<.25){
     p.air=false;p.y=surfaceY;p.pitch=p.vs=p.bank=p.speed=p.noseLoad=p.wheelLoad=p.rollRate=p.pitchRate=0;p.loadFactor=1;
     p.landing='Landing complete at '+runway.name+' · '+Math.round(196.85*p.impact)+' ft/min';
    }
@@ -2941,7 +2950,8 @@ function pathInfo(p,field){
  return {range,angle,visible:p.air&&range>65&&range<4500&&Math.abs(p.x-field.x)<Math.max(120,range*.25)&&Math.abs(Math.sin(p.heading))<.45,
  whites:[2.5,2.83,3.17,3.5].filter(n=>angle>=n).length};
 }
-function instruments(p,gear){const ctx=atlas.getContext('2d'),start=5,size=170,gap=10,sy=5;ctx.setTransform(3,0,0,3,0,0);
+let instrumentRevision=0;
+function instruments(p,gear){instrumentRevision++;const ctx=atlas.getContext('2d'),start=5,size=170,gap=10,sy=5;ctx.setTransform(3,0,0,3,0,0);
  function shape(points,color){ctx.fillStyle=color;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill()}
  function label(t,x,y,c='#d5e4df',font=10){ctx.fillStyle=c;ctx.font='bold '+font+'px monospace';ctx.fillText(t,x,y)}
  for(let i=0;i<3;i++){ctx.save();ctx.translate(start+i*(size+gap),sy);ctx.scale(size/170,size/170);
@@ -3830,6 +3840,7 @@ function cockpitDepthRenderer(){
  for(const property of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,property,gl.LINEAR);
  for(const property of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,property,gl.CLAMP_TO_EDGE);
  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+ let uploadedInstruments=-1;
  function dataFor(mesh,atlasWidth,atlasHeight){const data=[];
   for(const obj of mesh){const p=obj.pts;if(p.length<3)continue;
    const paint=/^#[0-9a-f]{6}$/i.test(obj.color)?obj.color:'#354650',rgb=[1,3,5].map(k=>parseInt(paint.slice(k,k+2),16)/255);
@@ -3849,7 +3860,12 @@ function cockpitDepthRenderer(){
   if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}
   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.useProgram(program);
   gl.uniform3fv(uni.eye,[eye.x,eye.y,eye.z]);gl.uniform3fv(uni.right,basis[0]);gl.uniform3fv(uni.up,basis[1]);gl.uniform3fv(uni.forward,basis[2]);gl.uniform2f(uni.lens,2*f/w,2*f/h);gl.uniform1f(uni.evening,golden?1:0);
-  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);gl.uniform1i(uni.screens,0);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);if(uploadedInstruments!==instrumentRevision){
+   if(uploadedInstruments<0)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+   else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+   uploadedInstruments=instrumentRevision;
+  }
+  gl.uniform1i(uni.screens,0);
   let stored=cache.get(staticMesh);if(!stored){const data=dataFor(staticMesh,atlas.width,atlas.height),buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);stored={buffer,count:data.length/12};cache.set(staticMesh,stored)}bind(stored.buffer,stored.count);
   if(controls.length){const data=dataFor(controls,atlas.width,atlas.height);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STREAM_DRAW);bind(dynamicBuffer,data.length/12)}
   return surface;
@@ -4295,7 +4311,8 @@ function drawWeatherOverlay(w,h,p){
  }
  ctx.restore();
 }
-function render(){
+let lastInstrumentPaint=-Infinity;
+function render(now){
  const width=Math.max(1,Math.round(canvas.clientWidth*renderScale)),height=Math.max(1,Math.round(canvas.clientHeight*renderScale));if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height}
  let p=plane;
  const co=Math.cos(p.heading),si=Math.sin(p.heading),cr=Math.cos(p.bank),sr=Math.sin(p.bank),ct=Math.cos(p.pitch),st=Math.sin(p.pitch);
@@ -4411,9 +4428,9 @@ function render(){
    ctx.strokeStyle='#d1dbae';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(px,ly+22);ctx.lineTo(px,py);ctx.stroke();
    ctx.fillStyle='#ffe3a1';ctx.beginPath();ctx.arc(px,py,2.5,0,tau);ctx.fill();
   }ctx.restore();}
- for(const t of rotors){if(t.region!==activeMap||Math.hypot(t.x-cx,t.z-cz)>4200)continue;let blades=[];for(let j=0;j<3;j++){const a=t.phase+trafficTime*.68+tau*j/3;const tip=(r,dx)=>[t.x+r*Math.cos(a)-dx*Math.sin(a),t.y+r*Math.sin(a)+dx*Math.cos(a),t.z+1.2];blades.push({points:[tip(1,-.5),tip(6,-1.2),tip(22,-.2),tip(22,.3),tip(6,1.2)],color:'#e6e8de'})}draw(blades)}
+ for(const t of rotors){if(t.region!==activeMap||Math.hypot(t.x-cx,t.z-cz)>4200*Math.sqrt(viewFactor))continue;let blades=[];for(let j=0;j<3;j++){const a=t.phase+trafficTime*.68+tau*j/3;const tip=(r,dx)=>[t.x+r*Math.cos(a)-dx*Math.sin(a),t.y+r*Math.sin(a)+dx*Math.cos(a),t.z+1.2];blades.push({points:[tip(1,-.5),tip(6,-1.2),tip(22,-.2),tip(22,.3),tip(6,1.2)],color:'#e6e8de'})}draw(blades)}
  for(const car of civilianCars){const r=car.route;if(r.region!==activeMap)continue;
-  const {x,z,heading}=sampleCar(car,trafficTime);if(Math.hypot(x-cx,z-cz)>2300)continue;const y=terrainHeight(x,z,activeMap)+.45,cs=Math.cos(heading),sn=Math.sin(heading);
+  const {x,z,heading}=sampleCar(car,trafficTime);if(Math.hypot(x-cx,z-cz)>2300*Math.sqrt(viewFactor)||camera([x,cy,z])[2]<-8)continue;const y=terrainHeight(x,z,activeMap)+.45,cs=Math.cos(heading),sn=Math.sin(heading);
   draw(car.model,([lx,ly,lz])=>[x+lx*cs+lz*sn,y+ly,z+lz*cs-lx*sn]);
  }
  if(driving&&!carInside){
@@ -4438,7 +4455,7 @@ function render(){
    if(Math.hypot(x-p.x,z-p.z)<2300)draw(npcModels[2],([lx,ly,lz])=>[x+lx,y+ly,z+lz]);
   }
  }
- for(const [j,t] of traffic.entries()){if(Math.hypot(t.x-p.x,t.z-p.z)>8400)continue;
+ for(const [j,t] of traffic.entries()){if(Math.hypot(t.x-cx,t.z-cz)>8400*Math.sqrt(viewFactor)||camera([t.x,t.y,t.z])[2]<-45)continue;
  const sn=Math.sin(t.heading),cs=Math.cos(t.heading),scale=t.type===1?1.55:t.type===2?.72:1;
  const cb=Math.cos(t.bank),sb=Math.sin(t.bank),ct=Math.cos(t.pitch),st=Math.sin(t.pitch);
  draw(npcModels[(j<12?j%6:t.type)],([x,y,z])=>{const bx=x*cb-y*sb,by=x*sb+y*cb,zz=z*ct-by*st;return[t.x+bx*cs+zz*sn,t.y+by*ct+z*st,t.z+zz*cs-bx*sn]});
@@ -4493,7 +4510,12 @@ function render(){
  let gearLabel=p.gear===1?'DOWN':p.gear===0?'UP':p.gearTarget?'EXTENDING':'RETRACTING';
  flapBtn.textContent='F · Flaps '+flapNames[p.flapTarget].toLowerCase()+(Math.abs(p.flap-p.flapTarget*.5)>.015?' …':'');
  gearBtn.textContent='G · Gear '+gearLabel.toLowerCase();
- if(cockpit&&!passenger||svgScopeVisible)instruments(p,gearLabel);if(cockpit)drawCabin(width,height,f,basis,p);if(svgScopeVisible)updateSvgScope(p,gearLabel);
+ if((cockpit&&!passenger||svgScopeVisible)&&now-lastInstrumentPaint>=50){
+  if(cockpit&&!passenger)instruments(p,gearLabel);
+  if(svgScopeVisible)updateSvgScope(p,gearLabel);
+  lastInstrumentPaint=now;
+ }
+ if(cockpit)drawCabin(width,height,f,basis,p);
  gsVal.textContent=knots(p.groundSpeed||0);const indicated=indicatedSpeed(p);spd.textContent=knots(indicated);alt.textContent=Math.round(Math.max(0,p.y)*3.28084).toLocaleString('en-GB');hdg.textContent=String((Math.round(p.heading*360/tau)%360+360)%360).padStart(3,'0')+'°';
  thrust.textContent=Math.round(p.throttle*100)+'%';
  let msg=p.ditching?'WATER IMPACT · Aircraft sinking · R to restart':p.stop?p.stop+' · R to restart':p.landing&&!p.air?p.landing+(p.speed>1?' · Idle + Space to brake':' · Stopped'):!p.air?(indicated<rotateSpeed()?'W increases throttle · Rotate at '+knots(rotateSpeed())+' kt':'Hold ↓ to rotate'):p.landing&&p.arrived?p.landing:p.stallMargin<3?'Low speed · add thrust':p.vs<-.5&&p.y<45?(p.gear<.999?'Check landing gear':'Aim '+knots(landingSpeed())+' kt with landing flaps · flare gently'):'';
@@ -4502,7 +4524,6 @@ function render(){
  if(!p.stop&&p.damageNote&&!p.stalled&&!advisory)msg=p.damageNote+' · Gear '+Math.round(p.gearHP)+'% · Wings '+Math.round(Math.min(p.wingL,p.wingR))+'% · Engines '+Math.round(p.engineHP)+'%';
  if(!advisory&&p.vs<-.5&&p.air&&p.y<250&&!p.stalled&&!p.arrived&&p.speed*Math.sqrt(densityAt(p.y))>landingSpeed()*1.16)msg='SLOW DOWN · '+knots(indicatedSpeed(p))+' kt · target '+knots(landingSpeed())+' kt';
  else if(!advisory&&p.vs<-.5&&p.air&&p.y<120&&!p.stalled&&!p.arrived&&p.flap<.38)msg='SET LANDING FLAPS · F';
- if(p.air&&p.landing.startsWith('TOO FAST'))msg=p.landing;
  if(onFoot)msg=distanceToBoard()>14?'Walk back to the wingtip boarding point · E':'On foot · WASD move · Shift sprint · Drag to look · E to board';
  if(driving){
   const mph=Math.abs(driver.speed)*2.23694;
@@ -4517,7 +4538,8 @@ function render(){
  }
  cue.style.background=p.stalled?'#972e36':advisory?'#784d18':'#153643e8';cue.textContent=msg;cue.hidden=!msg;
 }
-let chartPaint=0;
+let chartPaint=0,flightTime=0,lastPlane=null;
+const flightTick=1/120;
 function frame(now){
  let dt=last?clamp((now-last)/1000,0,.12):0;last=now;pollController(dt);
  if(!chartPanel.hidden||!setupPanel.hidden){
@@ -4526,10 +4548,15 @@ function frame(now){
  }
  if(cockpit)moveEye(dt);if(onFoot)moveWalker(dt);dt*=simRate;
  if(driving){const ticks=Math.max(1,Math.ceil(dt*80));for(let i=0;i<ticks;i++)stepCar(dt/ticks)}
- else if(!onFoot){const ticks=Math.max(1,Math.ceil(dt*120));for(let i=0;i<ticks;i++)step(dt/ticks)}
+ else if(!onFoot){
+  if(lastPlane!==plane){flightTime=0;lastPlane=plane}
+  flightTime+=dt;
+  while(flightTime>=flightTick){step(flightTick);flightTime-=flightTick}
+ }
+ else flightTime=0;
  camHeading+=Math.atan2(Math.sin(plane.heading-camHeading),Math.cos(plane.heading-camHeading))*(1-Math.exp(-3*dt));
  if(typeof syncPeers==='function')syncPeers(now);
- const began=performance.now();render();tuneResolution((performance.now()-began)/1000);
+ render(now);tuneResolution(dt/simRate);
  requestAnimationFrame(frame);
 }
 updateTraffic(plane,0);requestAnimationFrame(frame);
