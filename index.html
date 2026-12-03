@@ -3077,7 +3077,7 @@ function drawPhysicalPanelTextures(g,p){
  g.restore();
 }
 let flightDeck737=null,flightDeckRequest=null;
-const eye={};function centreEye(){if(passenger){const l=cabinLayout();Object.assign(eye,{x:-l.half+.34,y:.80,z:(l.rows%2===0?.5:0)*l.pitch,yaw:-1.50,pitch:-.08});return}if(fleet.value==='Boeing 737'&&flightDeck737){Object.assign(eye,{x:-.515,y:1.22,z:.43,yaw:0,pitch:-.12});return}Object.assign(eye,{x:spec.kind==='fighter'?0:-.67,y:spec.kind==='fighter'?1.27:1.36,z:spec.kind==='fighter'?-.09:-.65,yaw:0,pitch:spec.kind==='fighter'?-.12:-.075})}centreEye();cockpitReady=true;
+const eye={};function centreEye(){if(passenger){const l=cabinLayout();Object.assign(eye,{x:-l.half+.34,y:.80,z:(l.rows%2===0?.5:0)*l.pitch,yaw:-1.50,pitch:-.08});return}if(fleet.value==='Boeing 737'&&flightDeck737){Object.assign(eye,{x:-.515,y:1.10,z:.34,yaw:0,pitch:-.16});return}Object.assign(eye,{x:spec.kind==='fighter'?0:-.67,y:spec.kind==='fighter'?1.27:1.36,z:spec.kind==='fighter'?-.09:-.65,yaw:0,pitch:spec.kind==='fighter'?-.12:-.075})}centreEye();cockpitReady=true;
 let drag=null,cockpitZoom=1;
 canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY];canvas.setPointerCapture(e.pointerId)};
 canvas.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];if(driving){driver.cameraYaw+=dx*.007;driver.cameraPitch=clamp(driver.cameraPitch-dy*.005,-1.25,.65)}else if(onFoot){walker.yaw+=dx*.006;walker.pitch=clamp(walker.pitch-dy*.005,-1.22,1.22)}else if(cockpit){eye.yaw+=dx*.0036;eye.pitch=clamp(eye.pitch-dy*.0036,-1.18,1.18)}else{orbit.yaw+=dx*.008;orbit.elev=clamp(orbit.elev+dy*.006,.045,1.38)}drag=[e.clientX,e.clientY]};
@@ -3941,9 +3941,41 @@ function load737FlightDeck(){
   for(let i=0;i<coordinates.length;i+=3)vertices.push(coordinates.slice(i,i+3));
   const mesh=polygons.map(([ids,color,uv])=>({pts:ids.map(i=>vertices[i]),color:'#'+color,screen:-1,uv}));
   for(const [pts,screen] of displays)mesh.push({pts,color:'#09151e',screen});
+  const sampler=document.createElement('canvas');
+  sampler.width=image.width;sampler.height=image.height;
+  const paint=sampler.getContext('2d',{willReadFrequently:true});
+  paint.drawImage(image,0,0);
+  const texels=paint.getImageData(0,0,sampler.width,sampler.height).data;
+  for(const face of mesh){
+   if(face.uv){
+    const components=[0,0,0];
+    for(let i=0;i<face.uv.length;i+=2){
+     const x=Math.min(sampler.width-1,Math.floor(face.uv[i]*sampler.width));
+     const y=Math.min(sampler.height-1,Math.floor((1-face.uv[i+1])*sampler.height));
+     for(let c=0;c<3;c++)components[c]+=texels[(y*sampler.width+x)*4+c];
+    }
+    face.softwareColor='rgb('+components.map(c=>Math.round(c*2/face.uv.length)).join(',')+')';
+   }else{
+    face.softwareColor='rgb('+[1,3,5].map(i=>Math.round(parseInt(face.color.slice(i,i+2),16)*.63)).join(',')+')';
+   }
+  }
   flightDeck737={mesh,image};
   if(fleet.value==='Boeing 737'&&cockpit&&!passenger)centreEye();
  }).catch(error=>console.warn('FlightGear flight deck unavailable:',error));
+}
+const softwareFlightDeck=document.createElement('canvas');
+const softwareDeckContext=softwareFlightDeck.getContext('2d');
+let softwareDeckKey='',softwareDeckDisplays=[],softwareDeckRevision=-1;
+function drawDeckDisplays(g,displays){
+ if(!atlasScale)return;
+ for(const [screen,q] of displays){
+  const [a,b,,d]=q;
+  g.save();
+  g.beginPath();q.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.clip();
+  g.transform(b[0]-a[0],b[1]-a[1],d[0]-a[0],d[1]-a[1],a[0],a[1]);
+  g.drawImage(atlas,(5+atlasTile*screen)*atlasScale,5*atlasScale,170*atlasScale,170*atlasScale,0,0,1,1);
+  g.restore();
+ }
 }
 function drawCabin(w,h,f,basis,p){
  const is737=!passenger&&fleet.value==='Boeing 737';
@@ -3958,19 +3990,32 @@ function drawCabin(w,h,f,basis,p){
   }catch(e){cockpitDepth.surface.remove();cockpitDepth=null;console.warn('Depth cockpit renderer fallback:',e.message)}
  }
  if(interior.width!==w||interior.height!==h){interior.width=w;interior.height=h}
- const g=cabinCtx;g.clearRect(0,0,w,h);
- const batch=[],nearClip=.19;
+ const g=cabinCtx;
+ const key=flightDeck?[w,h,f,eye.x,eye.y,eye.z,eye.yaw,eye.pitch,daylight.value].join(','):'';
+ if(key&&key===softwareDeckKey&&softwareDeckRevision===instrumentRevision)return;
+ g.clearRect(0,0,w,h);
+ softwareDeckRevision=instrumentRevision;
+ if(key&&key===softwareDeckKey){
+  g.drawImage(softwareFlightDeck,0,0);drawDeckDisplays(g,softwareDeckDisplays);return;
+ }
+ if(flightDeck){softwareFlightDeck.width=w;softwareFlightDeck.height=h;softwareDeckDisplays=[]}
+ else softwareDeckKey='';
+ const background=flightDeck?softwareDeckContext:g,batch=[],nearClip=.19;
  function cam(v){let a=v[0]-eye.x,b=v[1]-eye.y,c=v[2]-eye.z;return basis.map(axis=>a*axis[0]+b*axis[1]+c*axis[2])}
  function project(v){return [w/2+f*v[0]/v[2],h/2-f*v[1]/v[2]]}
  const pieces=flightDeck?.mesh||(passenger?passengerGeometry():spec.kind==='fighter'?jetCabin.concat(jetControls(p)):modernCabin.concat(modernControls(p)));
- for(let obj of pieces){let poly=obj.pts.map(cam),out=[];
+ for(const obj of pieces){let poly=obj.pts.map(cam),out=[];
+ if(flightDeck&&obj.screen>=0){
+  if(poly.every(v=>v[2]>nearClip))softwareDeckDisplays.push([obj.screen,poly.map(project)]);
+  continue;
+ }
  for(let i=0;i<poly.length;i++){let a=poly[i],b=poly[(i+1)%poly.length];if(a[2]>=nearClip)out.push(a);if((a[2]>=nearClip)!==(b[2]>=nearClip)){let t=(nearClip-a[2])/(b[2]-a[2]);out.push(a.map((n,k)=>mix(n,b[k],t)))}}
  if(out.length<3)continue;let points=out.map(project);if(points.every(q=>q[0]<0)||points.every(q=>q[1]<0)||points.every(q=>q[0]>w)||points.every(q=>q[1]>h))continue;
  batch.push({obj,points,z:out.reduce((a,v)=>a+v[2],0)/out.length})}
  // Walls must hide the geometry behind them as the pilot turns around.
  batch.sort((a,b)=>b.z-a.z);
- g.globalAlpha=1;
- for(let {obj,points} of batch){g.beginPath();points.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.fillStyle=obj.color;g.fill();
+ background.globalAlpha=1;
+ for(let {obj,points} of batch){background.beginPath();points.forEach(([x,y],i)=>i?background.lineTo(x,y):background.moveTo(x,y));background.closePath();background.fillStyle=obj.softwareColor||obj.color;background.fill();
  if(obj.screen>=0){
   // Use a single clipped affine projection. The old 50-triangle texture grid
   // could flip/mirror screen tiles as the pilot looked around the cockpit.
@@ -3983,6 +4028,10 @@ function drawCabin(w,h,f,basis,p){
    const gloss=g.createLinearGradient(0,0,.7,.95);gloss.addColorStop(0,'rgba(196,235,244,.17)');gloss.addColorStop(.40,'rgba(196,235,244,0)');gloss.addColorStop(1,'rgba(78,154,177,.03)');g.fillStyle=gloss;g.fillRect(0,0,1,1);g.restore();
   }
  }
+ }
+ if(flightDeck){
+  softwareDeckKey=key;
+  g.drawImage(softwareFlightDeck,0,0);drawDeckDisplays(g,softwareDeckDisplays);
  }
  g.globalAlpha=1;
 }
