@@ -2871,7 +2871,13 @@ function hitsHillside(p,ground){
 // Render 3D cockpit screens at 2x resolution, so the glass panels stay crisp.
 // Six 180-unit tiles at 3x resolution: three avionics, FMS/HUD, overhead,
 // and pedestal. The last two are mapped to genuine 3D cockpit surfaces.
-const atlas=document.createElement('canvas');atlas.width=3240;atlas.height=540;
+const atlas=document.createElement('canvas');
+const atlasTile=180,atlasTiles=6;
+let atlasScale=0;
+function cockpitTextureScale(){
+ const quality=window.isleflightQuality;
+ return quality==='high'?3:quality==='medium'||quality==='low'?2:1;
+}
 // Resolution-independent SVG instruments share the same live aircraft state
 // as the 3D cockpit. They stay sharp on high-DPI displays and offline.
 const svgNamespace='http://www.w3.org/2000/svg',svgScope=document.createElementNS(svgNamespace,'svg');
@@ -2951,10 +2957,15 @@ function pathInfo(p,field){
  whites:[2.5,2.83,3.17,3.5].filter(n=>angle>=n).length};
 }
 let instrumentRevision=0;
-function instruments(p,gear){instrumentRevision++;const ctx=atlas.getContext('2d'),start=5,size=170,gap=10,sy=5;ctx.setTransform(3,0,0,3,0,0);
+function instruments(p,gear){
+ const scale=cockpitTextureScale();
+ if(scale!==atlasScale){atlasScale=scale;atlas.width=atlasTile*atlasTiles*scale;atlas.height=atlasTile*scale}
+ instrumentRevision++;
+ const ctx=atlas.getContext('2d'),start=5,size=170,gap=10,sy=5;
+ ctx.setTransform(scale,0,0,scale,0,0);
  function shape(points,color){ctx.fillStyle=color;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill()}
  function label(t,x,y,c='#d5e4df',font=10){ctx.fillStyle=c;ctx.font='bold '+font+'px monospace';ctx.fillText(t,x,y)}
- for(let i=0;i<3;i++){ctx.save();ctx.translate(start+i*(size+gap),sy);ctx.scale(size/170,size/170);
+ if(spec.kind==='fighter')for(let i=0;i<2;i++){ctx.save();ctx.translate(start+i*(size+gap),sy);ctx.scale(size/170,size/170);
  ctx.fillStyle='#182023';ctx.fillRect(-5,-5,180,180);ctx.fillStyle='#071318';ctx.fillRect(0,0,170,170);
  if(i===0){label('ATTITUDE',8,15);label(p.loadFactor.toFixed(1)+' G',114,15,'#a8d5bd');ctx.save();ctx.beginPath();ctx.rect(7,22,156,108);ctx.clip();ctx.translate(85,76);ctx.rotate(p.bank);ctx.translate(0,p.pitch*210);ctx.fillStyle='#3482ac';ctx.fillRect(-180,-200,360,200);ctx.fillStyle='#976845';ctx.fillRect(-180,0,360,200);ctx.fillStyle='#f7f4e4';ctx.fillRect(-180,-1,360,2);for(let n of [-2,-1,1,2])ctx.fillRect(-12,n*16,24,1);ctx.restore();ctx.fillStyle='#ffda65';ctx.fillRect(54,76,23,3);ctx.fillRect(93,76,23,3);ctx.fillRect(83,76,4,4);label(knots(indicatedSpeed(p))+' KT',8,151,'#90eab6',15);label(Math.round(Math.max(0,p.y)*3.281)+' FT',87,151,'#90eab6',15)}
  if(i===1){const target=destination(),range=Math.hypot(p.x-target.x,p.z-target.z);
@@ -3422,9 +3433,9 @@ function drawAvionicsScreen(g,type,x,y,w,h,p){
  if(type===0){
   // Flight-mode annunciator and master warning strip.
   box(0,0,320,27,'#07131b','#273744');
-  txt(p.stalled?'STALL':p.air?(airbus?'SRS':'THR REF'):'TO/GA',7,17,12,p.stalled?'#ff686c':green);
-  txt(airbus?'NAV':'HDG SEL',125,17,12,green,'center');
-  txt(p.air?'ALT':'TO/GA',250,17,12,green,'center');
+  txt(p.stalled?'STALL':p.air?(p.arrived?'ROLLOUT':'FLIGHT'):'GROUND',8,17,12,p.stalled?'#ff686c':green);
+  txt(p.gear>.95?'GEAR DOWN':p.gear<.05?'GEAR UP':'GEAR TRANSIT',162,17,10,cyan,'center');
+  txt('FLAPS '+flapNames[p.flapTarget],312,17,10,green,'right');
   // Moving, banked earth/sky horizon with pitch ladder and roll scale.
   g.save();g.beginPath();g.rect(61,28,198,208);g.clip();
   const sky=g.createLinearGradient(0,28,0,180);sky.addColorStop(0,'#155f9e');sky.addColorStop(1,'#47a4d6');
@@ -3443,9 +3454,17 @@ function drawAvionicsScreen(g,type,x,y,w,h,p){
    line(160+rr*Math.sin(t),123-r*Math.cos(t),160+r*Math.sin(t),123-r*Math.cos(t),'#e8f2f2',1.3);
   }
   g.save();g.translate(160,123);g.rotate(-p.bank);g.fillStyle='#ffedf0';g.beginPath();g.moveTo(0,-101);g.lineTo(-6,-90);g.lineTo(6,-90);g.closePath();g.fill();g.restore();
-  // Central aircraft symbol and magenta flight director.
+  // The fixed aircraft symbol is separate from the moving flight-path marker.
   line(104,131,144,131,'#ffdb74',4);line(176,131,216,131,'#ffdb74',4);line(143,131,160,140,'#ffdb74',4);line(177,131,160,140,'#ffdb74',4);
-  line(159,112,159,151,'#d86dee',2);line(138,132,180,132,'#d86dee',2);
+  if(p.air&&p.speed>12){
+   const pathAngle=Math.asin(clamp(p.vs/p.speed,-1,1));
+   const track=(p.groundSpeed>8)?Math.atan2(p.groundVX,p.groundVZ):p.heading;
+   const crab=wrapAngle(track-p.heading),vertical=p.pitch-pathAngle;
+   const x=clamp(160+214*(crab*Math.cos(p.bank)-vertical*Math.sin(p.bank)),76,244);
+   const y=clamp(131+214*(vertical*Math.cos(p.bank)+crab*Math.sin(p.bank)),42,219);
+   g.strokeStyle=green;g.lineWidth=2;g.beginPath();g.arc(x,y,6,0,tau);g.stroke();
+   line(x-13,y,x-6,y,green,2);line(x+6,y,x+13,y,green,2);line(x,y-11,x,y-6,green,2);
+  }
   // Airspeed and altitude tapes with true, continuously moving numbered scales.
   box(0,28,59,208,'#091923','#344a5c');box(261,28,59,208,'#091923','#344a5c');
   g.save();g.beginPath();g.rect(0,28,59,208);g.rect(261,28,59,208);g.clip();
@@ -3462,23 +3481,27 @@ function drawAvionicsScreen(g,type,x,y,w,h,p){
   txt(String(ias),30,138,19,'#f6ffff','center');txt(Math.round(alt),291,138,17,'#f6ffff','center');
   txt('IAS',9,42,10,cyan);txt('ALT',277,42,10,cyan);
   txt('M',51,226,9,'#90b5bd','right');txt('STD',312,226,10,'#9dc5cd','right');
-  // Vertical speed tape and bug at right edge.
-  line(309,56,309,107,'#76929d',1);line(309,159,309,209,'#76929d',1);
-  txt((vs>=0?'+':'')+Math.round(vs/10)*10,305,248,11,Math.abs(vs)>1500?amber:green,'right');
+  const climbColour=Math.abs(vs)>1500?amber:green,climbOffset=clamp(vs/2500,-1,1)*33;
+  line(252,91,252,170,'#76929d',1);
+  for(const tick of [-32,-16,0,16,32])line(248,131+tick,252,131+tick,'#b1c7cc');
+  line(242,131-climbOffset,252,131-climbOffset,climbColour,2.5);
+  txt((vs>=0?'+':'')+Math.round(vs/10)*10+' FPM',312,296,10,climbColour,'right');
   // Horizontal heading ribbon with a magenta heading bug.
   box(0,240,320,46,'#091823','#3a5360');
-  for(let diff=-60;diff<=60;diff+=10){const xx=160+diff*2.3;if(xx<8||xx>313)continue;
-   const bearing=(Math.round(hdg+diff)+360)%360;
-   line(xx,246,xx,254,'#a9d5db',1);if(diff%20===0)txt(String(bearing).padStart(3,'0'),xx,269,11,'#e7f4f4','center');
+  for(let bearing=Math.floor(hdg/10)*10-60;bearing<=hdg+60;bearing+=10){
+   const xx=160+(bearing-hdg)*2.3;if(xx<8||xx>313)continue;
+   const compass=(bearing+360)%360,cardinal={0:'N',90:'E',180:'S',270:'W'}[compass];
+   line(xx,246,xx,254,'#a9d5db',1);
+   if(cardinal||compass%20===0)txt(cardinal||String(compass).padStart(3,'0'),xx,269,11,'#e7f4f4','center');
   }
   g.fillStyle='#e75bea';g.beginPath();g.moveTo(160,242);g.lineTo(151,231);g.lineTo(169,231);g.closePath();g.fill();
   box(128,263,64,25,'#0b1a22','#b7cdd7');txt(String(Math.round(hdg)%360).padStart(3,'0')+'°',160,282,16,'#f7feff','center');
   txt(airbus?'QNH 1013':'BARO 29.92',7,296,10,cyan);
-  txt((p.loadFactor||1).toFixed(1)+' G',312,296,10,green,'right');
+  txt(p.loadFactor.toFixed(1)+' G',163,296,10,green,'center');
  }else if(type===1){
   // Heading-up terrain and route display. The underlying raster follows
   // actual Scottish elevation/shore data, darkened like a real aircraft ND.
-  box(0,0,320,27,'#081924','#314856');txt(airbus?'ARC  /  GPS':'MAP  /  TRACK UP',9,18,12,green);
+  box(0,0,320,27,'#081924','#314856');txt(airbus?'ARC  /  GPS':'MAP  /  HEADING UP',9,18,12,green);
   txt('RANGE 20 NM',311,18,11,cyan,'right');
   const originX=160,originY=225,scale=.006,rangeNm=20;
   g.save();g.beginPath();g.rect(2,29,316,240);g.clip();
@@ -3515,7 +3538,8 @@ function drawAvionicsScreen(g,type,x,y,w,h,p){
   box(0,269,320,31,'#091620','#334d5b');
   const km=Math.hypot(dest.x-p.x,dest.z-p.z)/1000;
   txt('GS '+knots(p.groundSpeed||p.speed)+' KT',8,282,11,green);
-  txt('TRK '+String(Math.round(hdg)%360).padStart(3,'0')+'°',159,282,11,cyan,'center');
+  const track=p.groundSpeed>4?(Math.atan2(p.groundVX,p.groundVZ)*180/Math.PI+360)%360:hdg;
+  txt('TRK '+String(Math.round(track)%360).padStart(3,'0')+'°',159,282,11,cyan,'center');
   txt((km/1.852).toFixed(1)+' NM',311,282,11,'#d3ccf0','right');
   txt(dest.name.toUpperCase().slice(0,24),8,295,10,'#db8ee0');
  }else{
@@ -3825,12 +3849,12 @@ const cabinCtx=interior.getContext('2d');
 // the pilot looks up, down, back, or walks beside the centre console.
 function cockpitDepthRenderer(){
  const surface=document.createElement('canvas');let gl=null;
- try{gl=surface.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:true,depth:true})||surface.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true,depth:true})}catch(e){}
+ try{gl=surface.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:false,depth:true})||surface.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:false,depth:true})}catch(e){}
  if(!gl)return null;
  const vs=`precision highp float;attribute vec3 position,colour,normal;attribute vec2 texcoord;attribute float textured;uniform vec3 eye,right,up,forward;uniform vec2 lens;varying vec3 ink,nrm;varying vec2 uv;varying float hasTexture;
  void main(){vec3 d=position-eye;float depth=dot(d,forward);gl_Position=vec4(dot(d,right)*lens.x,dot(d,up)*lens.y,1.00048*depth-.24006,depth);ink=colour;nrm=normal;uv=texcoord;hasTexture=textured;}`;
  const fs=`precision highp float;varying vec3 ink,nrm;varying vec2 uv;varying float hasTexture;uniform sampler2D screens;uniform float evening;
- void main(){vec3 n=normalize(nrm),sun=normalize(vec3(.30,.85,.43));float lit=.83+.22*abs(dot(n,sun));vec3 col=ink*lit;float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);col*=.98+.035*grain;if(hasTexture>.5){vec3 panel=texture2D(screens,uv).rgb;col=mix(panel*.96,vec3(.72,.86,.88),.025);}col*=mix(vec3(1.),vec3(1.08,.94,.83),evening);gl_FragColor=vec4(col,1.);}`;
+ void main(){vec3 n=normalize(nrm),sun=normalize(vec3(.30,.85,.43));float lit=.83+.22*abs(dot(n,sun));vec3 col=ink*lit;float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);col*=.98+.035*grain;col*=mix(vec3(1.),vec3(.36,.47,.63),max(0.,-evening));if(hasTexture>.5){vec3 panel=texture2D(screens,uv).rgb;col=mix(panel*.96,vec3(.72,.86,.88),.025);}col*=mix(vec3(1.),vec3(1.08,.94,.83),max(0.,evening));gl_FragColor=vec4(col,1.);}`;
  function compile(type,text){const shader=gl.createShader(type);const source=typeof graphicsShaderSource==='function'?graphicsShaderSource(text,type,!!gl.createVertexArray,gl):text;gl.shaderSource(shader,source);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error('Cockpit shader: '+gl.getShaderInfoLog(shader));return shader}
  let program;
  try{program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vs));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error('Cockpit link')}catch(e){console.warn(e.message);return null}
@@ -3840,13 +3864,13 @@ function cockpitDepthRenderer(){
  for(const property of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,property,gl.LINEAR);
  for(const property of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,property,gl.CLAMP_TO_EDGE);
  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
- let uploadedInstruments=-1;
- function dataFor(mesh,atlasWidth,atlasHeight){const data=[];
+ let uploadedInstruments=-1,uploadedWidth=0;
+ function dataFor(mesh){const data=[];
   for(const obj of mesh){const p=obj.pts;if(p.length<3)continue;
    const paint=/^#[0-9a-f]{6}$/i.test(obj.color)?obj.color:'#354650',rgb=[1,3,5].map(k=>parseInt(paint.slice(k,k+2),16)/255);
    const a=p[1].map((n,k)=>n-p[0][k]),b=p[2].map((n,k)=>n-p[0][k]),normal=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],len=Math.hypot(...normal)||1;
    for(let j=1;j<p.length-1;j++)for(const index of [0,j,j+1]){const v=p[index],u=(index===1||index===2)?1:0,w=index>=2?1:0;
-    data.push(...v,...rgb,...normal.map(k=>k/len),obj.screen>=0?(15+540*obj.screen+u*510)/atlasWidth:0,obj.screen>=0?(15+w*510)/atlasHeight:0,obj.screen>=0?1:0);
+    data.push(...v,...rgb,...normal.map(k=>k/len),obj.screen>=0?(5+atlasTile*obj.screen+u*170)/(atlasTile*atlasTiles):0,obj.screen>=0?(5+w*170)/atlasTile:0,obj.screen>=0?1:0);
    }
   }
   return new Float32Array(data);
@@ -3856,28 +3880,44 @@ function cockpitDepthRenderer(){
    gl.vertexAttribPointer(loc[name],size,gl.FLOAT,false,48,offset);gl.enableVertexAttribArray(loc[name]);
   }gl.drawArrays(gl.TRIANGLES,0,count);
  }
- return{surface,render(w,h,f,basis,eye,staticMesh,controls,atlas,golden){
+ return{surface,render(w,h,f,basis,eye,staticMesh,controls,atlas,light){
+  if(gl.isContextLost())throw Error("Cockpit context lost");
   if(surface.width!==w||surface.height!==h){surface.width=w;surface.height=h}
   gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.useProgram(program);
-  gl.uniform3fv(uni.eye,[eye.x,eye.y,eye.z]);gl.uniform3fv(uni.right,basis[0]);gl.uniform3fv(uni.up,basis[1]);gl.uniform3fv(uni.forward,basis[2]);gl.uniform2f(uni.lens,2*f/w,2*f/h);gl.uniform1f(uni.evening,golden?1:0);
+  gl.uniform3fv(uni.eye,[eye.x,eye.y,eye.z]);gl.uniform3fv(uni.right,basis[0]);gl.uniform3fv(uni.up,basis[1]);gl.uniform3fv(uni.forward,basis[2]);gl.uniform2f(uni.lens,2*f/w,2*f/h);gl.uniform1f(uni.evening,light==="night"?-1:light==="gold"?1:0);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);if(uploadedInstruments!==instrumentRevision){
-   if(uploadedInstruments<0)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
+   if(uploadedWidth!==atlas.width){gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);uploadedWidth=atlas.width}
    else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,atlas);
    uploadedInstruments=instrumentRevision;
   }
   gl.uniform1i(uni.screens,0);
-  let stored=cache.get(staticMesh);if(!stored){const data=dataFor(staticMesh,atlas.width,atlas.height),buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);stored={buffer,count:data.length/12};cache.set(staticMesh,stored)}bind(stored.buffer,stored.count);
-  if(controls.length){const data=dataFor(controls,atlas.width,atlas.height);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STREAM_DRAW);bind(dynamicBuffer,data.length/12)}
+  let stored=cache.get(staticMesh);if(!stored){const data=dataFor(staticMesh),buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);stored={buffer,count:data.length/12};cache.set(staticMesh,stored)}bind(stored.buffer,stored.count);
+  if(controls.length){const data=dataFor(controls);gl.bindBuffer(gl.ARRAY_BUFFER,dynamicBuffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STREAM_DRAW);bind(dynamicBuffer,data.length/12)}
   return surface;
  }};
 }
-const cockpitDepth=cockpitDepthRenderer();
+let cockpitDepth=cockpitDepthRenderer();
+if(cockpitDepth){
+ const surface=cockpitDepth.surface;
+ surface.style.cssText=interior.style.cssText;
+ surface.className='cockpit-gpu';
+ surface.setAttribute('aria-hidden','true');
+ interior.after(surface);
+ const visibility=document.createElement('style');
+ visibility.textContent='#interior[hidden] + .cockpit-gpu{display:none}';
+ document.head.append(visibility);
+}
 function drawCabin(w,h,f,basis,p){
+ if(cockpitDepth){const staticMesh=passenger?passengerGeometry():spec.kind==='fighter'?jetCabin:modernCabin,controls=passenger?[]:spec.kind==='fighter'?jetControls(p):modernControls(p);
+  try{
+   const scale=Math.max(renderScale,.40)/renderScale;
+   if(!atlasScale&&!passenger)instruments(p,p.gear>.95?'DOWN':'UP');
+   cockpitDepth.render(Math.round(w*scale),Math.round(h*scale),f*scale,basis,eye,staticMesh,controls,atlas,daylight.value);
+   return;
+  }catch(e){cockpitDepth.surface.remove();cockpitDepth=null;console.warn('Depth cockpit renderer fallback:',e.message)}
+ }
  if(interior.width!==w||interior.height!==h){interior.width=w;interior.height=h}
  const g=cabinCtx;g.clearRect(0,0,w,h);
- if(cockpitDepth){const staticMesh=passenger?passengerGeometry():spec.kind==='fighter'?jetCabin:modernCabin,controls=passenger?[]:spec.kind==='fighter'?jetControls(p):modernControls(p);
-  try{g.drawImage(cockpitDepth.render(w,h,f,basis,eye,staticMesh,controls,atlas,daylight.value==='gold'),0,0);return}catch(e){console.warn('Depth cockpit renderer fallback:',e.message)}
- }
  const batch=[],nearClip=.19;
  function cam(v){let a=v[0]-eye.x,b=v[1]-eye.y,c=v[2]-eye.z;return basis.map(axis=>a*axis[0]+b*axis[1]+c*axis[2])}
  function project(v){return [w/2+f*v[0]/v[2],h/2-f*v[1]/v[2]]}
@@ -3897,7 +3937,7 @@ function drawCabin(w,h,f,basis,p){
    const q=corners.map(project),a=q[0],b=q[1],d=q[3];
    g.save();g.beginPath();q.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();g.clip();
    g.transform(b[0]-a[0],b[1]-a[1],d[0]-a[0],d[1]-a[1],a[0],a[1]);
-   g.drawImage(atlas,15+540*obj.screen,15,510,510,0,0,1,1);
+   if(atlasScale)g.drawImage(atlas,(5+atlasTile*obj.screen)*atlasScale,5*atlasScale,170*atlasScale,170*atlasScale,0,0,1,1);
    // A subtle reflected sky on the glass, without washing out the data.
    const gloss=g.createLinearGradient(0,0,.7,.95);gloss.addColorStop(0,'rgba(196,235,244,.17)');gloss.addColorStop(.40,'rgba(196,235,244,0)');gloss.addColorStop(1,'rgba(78,154,177,.03)');g.fillStyle=gloss;g.fillRect(0,0,1,1);g.restore();
   }
@@ -4247,7 +4287,8 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let f=fract(p);let u=f*f*(vec2f(3.0)-2.0*
  const MAX_DRAWS=3072,uniforms=device.createBuffer({size:MAX_DRAWS*256,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const bind=device.createBindGroup({layout:bindLayout,entries:[{binding:0,resource:{buffer:uniforms,size:144}}]});
  const validationError=await device.popErrorScope();if(validationError)throw Error('WebGPU pipeline: '+validationError.message);
- const buffers=new WeakMap(),colours=new Map();let depthTexture=null,encoder=null,pass=null,frameData=null,drawIndex=0;
+ const buffers=new WeakMap(),colours=new Map();let depthTexture=null,encoder=null,pass=null,drawIndex=0;
+ const frameData=new Float32Array(36),drawUniforms=new Float32Array(MAX_DRAWS*64);
  let cameraState=null,aircraftSurface=null,aircraftDraw=null,aircraftGL=null;
  try{aircraftSurface=document.createElement('canvas');aircraftGL=aircraftSurface.getContext('webgl2',{alpha:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:true,depth:true});if(aircraftGL)aircraftDraw=aircraftRenderer(aircraftGL,true)}catch(e){aircraftDraw=null}
  let broken=false;
@@ -4261,12 +4302,12 @@ fn noise(p:vec2f)->f32 {let i=floor(p);let f=fract(p);let u=f*f*(vec2f(3.0)-2.0*
    cameraState={r:rr,t:tt,c,v:forward,l:[2*f/w,2*f/h,1-2*mid/h],golden};
    const fog=golden?[.89,.75,.62]:[[.72,.81,.82],[.70,.86,.86],[.85,.77,.69],[.71,.80,.82],[.71,.80,.80]][r];
    const sea=[[.20,.43,.50],[.13,.54,.62],[.27,.48,.51],[.13,.36,.53],[.20,.43,.48]][r];
-   frameData=new Float32Array(36);frameData.set([...c,0,...rr,0,...tt,0,...forward,0,2*f/w,2*f/h,1-2*mid/h,0,...fog,0,...sea,0,0,0,0,0,time%20000,golden?1:0,r,0]);
+   frameData.set([...c,0,...rr,0,...tt,0,...forward,0,2*f/w,2*f/h,1-2*mid/h,0,...fog,0,...sea,0,0,0,0,0,time%20000,golden?1:0,r,0]);
    drawIndex=0;encoder=device.createCommandEncoder();pass=encoder.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),loadOp:'clear',storeOp:'store',clearValue:{r:0,g:0,b:0,a:0}}],depthStencilAttachment:{view:depthTexture.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'store'}});
    pass.setPipeline(pipeline);return true;
   },
-  draw(mesh,x=0,z=0,y=0){if(!mesh.length||drawIndex>=MAX_DRAWS)return;const geo=buffers.get(mesh)||upload(mesh);if(!geo.count)return;const n=drawIndex++,frame=frameData.slice();frame[28]=x;frame[29]=y;frame[30]=z;device.queue.writeBuffer(uniforms,n*256,frame);pass.setBindGroup(0,bind,[n*256]);pass.setVertexBuffer(0,geo.buffer);pass.draw(geo.count)},
-  end(){pass.end();device.queue.submit([encoder.finish()]);pass=null},
+  draw(mesh,x=0,z=0,y=0){if(!mesh.length||drawIndex>=MAX_DRAWS)return;const geo=buffers.get(mesh)||upload(mesh);if(!geo.count)return;const n=drawIndex++;frameData[28]=x;frameData[29]=y;frameData[30]=z;drawUniforms.set(frameData,n*64);pass.setBindGroup(0,bind,[n*256]);pass.setVertexBuffer(0,geo.buffer);pass.draw(geo.count)},
+  end(){pass.end();if(drawIndex)device.queue.writeBuffer(uniforms,0,drawUniforms,0,(drawIndex-1)*64+36);device.queue.submit([encoder.finish()]);pass=null},
   aircraft:aircraftDraw?((mesh,moving,p,vector)=>{aircraftGL.clear(aircraftGL.DEPTH_BUFFER_BIT);aircraftDraw(mesh,moving,p,vector,cameraState,false)}):null
  };
 }
@@ -4325,7 +4366,8 @@ function render(now){
  if(driving&&!carInside)cy=Math.max(cy,terrainHeight(cx,cz,activeMap)+1.55);
  let f=Math.min(width*1.05,height*(driving?(carInside?.93:1.03):onFoot?.94:cockpit?.76*cockpitZoom:1.02)),mid=height*(cockpit?.5:.51);
  function camera([x,y,z]){x-=cx;y-=cy;z-=cz;let front=x*sh+z*ch;return [x*ch-z*sh,y*cp-front*sp,y*sp+front*cp]}
- ctx.save();if(cockpit){ctx.translate(width/2,mid);ctx.rotate(Math.atan2(right[1],up[1]));ctx.translate(-width/2,-mid)}let extent=2*(width+height),horizon=mid+f*Math.tan(tilt);
+ const roll=cockpit?Math.atan2(right[1],up[1]):0;
+ ctx.save();if(cockpit){ctx.translate(width/2,mid);ctx.rotate(roll);ctx.translate(-width/2,-mid)}let extent=2*(width+height),horizon=mid+f*Math.tan(tilt);
  let sky=ctx.createLinearGradient(0,0,0,Math.max(1,horizon));
  const golden=daylight.value==='gold',night=daylight.value==='night';const skies=night?['#07152b','#142d45','#25435b','#43586a']:golden?['#566887','#a2a3ad','#ecd4b4','#ffcd92']:[['#244d75','#578eb8','#a9c9d8','#dae5e4'],['#155a88','#62a5c9','#b9dde6','#e5eeee'],['#765b64','#c08c7d','#e3c8a6','#ffe0a7'],['#1a547c','#428db9','#b4d7e4','#d8e7e9'],['#265273','#649cbe','#b9d2d2','#e0e6dc']][activeMap];
  sky.addColorStop(0,skies[0]);sky.addColorStop(.38,skies[1]);sky.addColorStop(.82,skies[2]);sky.addColorStop(1,skies[3]);ctx.fillStyle=sky;ctx.fillRect(-extent,-extent,extent*2,extent*2);
@@ -4358,12 +4400,22 @@ function render(now){
   }
   if(q.length!==4)continue;const [a,b,,d]=q,det=(b[0]-a[0])*(d[1]-a[1])-(b[1]-a[1])*(d[0]-a[0]);if(det<=0)continue;ctx.save();ctx.transform((b[0]-a[0])/tex.width,(b[1]-a[1])/tex.width,(d[0]-a[0])/tex.height,(d[1]-a[1])/tex.height,a[0],a[1]);ctx.drawImage(tex,0,0);ctx.restore();continue}
   ctx.beginPath();ctx.moveTo(...q[0]);for(let i=1;i<q.length;i++)ctx.lineTo(...q[i]);ctx.closePath();ctx.fillStyle=transform?c:distantColour(c,depth);ctx.fill();if(transform&&c.startsWith("#")){ctx.strokeStyle=c;ctx.lineWidth=.42;ctx.stroke()}}}
- for(const cloud of clouds){let [x,y,z]=camera([tiled(cloud[0]+trafficTime*1.8,cx,46000),cloud[1],tiled(cloud[2],cz,46000)]);if(z<300)continue;const size=f*cloud[3]/z;ctx.globalAlpha=clamp((23000-Math.hypot(x,z))/4600,0,.89);ctx.drawImage(cloudSheets[cloud[4]],width/2+f*x/z-size/2,mid-f*y/z-size*.20,size,size*.36)}ctx.globalAlpha=1;
- const roll=cockpit?Math.atan2(right[1],up[1]):0,gpuActive=sceneryGPU&&sceneryGPU.begin(width,height,[cx,cy,cz],[ch,0,-sh],[-sh*sp,cp,-ch*sp],[sh*cp,sp,ch*cp],f,mid,roll,trafficTime,activeMap,golden);
+ const viewFactor=graphicsCaps()[2],cloudRange=23000*Math.sqrt(viewFactor);
+ const cloudMargin=Math.abs(Math.sin(roll))*Math.hypot(width,height);
+ for(let i=0;i<clouds.length;i+=viewFactor<.35?2:1){
+  const cloud=clouds[i],[x,y,z]=camera([tiled(cloud[0]+trafficTime*1.8,cx,46000),cloud[1],tiled(cloud[2],cz,46000)]);
+  if(z<300||z>=cloudRange)continue;
+  const opacity=clamp((cloudRange-Math.hypot(x,z))/4600,0,.89);
+  if(opacity===0)continue;
+  const size=f*cloud[3]/z,px=width/2+f*x/z-size/2,py=mid-f*y/z-size*.20;
+  if(px+size< -cloudMargin||px>width+cloudMargin||py+size*.36< -cloudMargin||py>height+cloudMargin)continue;
+  ctx.globalAlpha=opacity;ctx.drawImage(cloudSheets[cloud[4]],px,py,size,size*.36);
+ }
+ ctx.globalAlpha=1;
+ const gpuActive=sceneryGPU&&sceneryGPU.begin(width,height,[cx,cy,cz],[ch,0,-sh],[-sh*sp,cp,-ch*sp],[sh*cp,sp,ch*cp],f,mid,roll,trafficTime,activeMap,golden);
  const groupDraw=(mesh,x=0,z=0,y=0)=>{if(gpuActive)sceneryGPU.draw(mesh,x,z,y);else draw(mesh,null,x,z,y)};
  // The high-altitude horizon is much farther away than the ground-level one.
  // Distant Scottish terrain stays on the cheaper coarse mesh until approached.
- const viewFactor=graphicsCaps()[2];
  const highlandVisibility=clamp(55000+Math.max(0,cy)*60,55000,130000)*viewFactor;
  const distantTownVisibility=clamp(30000+Math.max(0,cy)*85,30000,95000)*viewFactor;
  const terrainRange=activeMap===0?highlandVisibility:55000*viewFactor;
